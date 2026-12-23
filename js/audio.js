@@ -4,6 +4,8 @@ class FlapSoundEngine {
   constructor() {
     this.ctx = null;
     this.master = null;
+    this.realVoiceBuf = null;
+    this.loadingVoice = false;
     this.unlocked = false;
     this.muted = localStorage.getItem('punpun_flap_muted') === '1';
     this.bindGlobalUnlock();
@@ -56,6 +58,17 @@ class FlapSoundEngine {
 
         this.master.connect(compressor);
         compressor.connect(this.ctx.destination);
+      }
+
+      if (!this.realVoiceBuf && !this.loadingVoice && this.ctx) {
+        this.loadingVoice = true;
+        fetch('./assets/call.wav')
+          .then((r) => (r.ok ? r.arrayBuffer() : null))
+          .then((ab) => (ab && this.ctx ? this.ctx.decodeAudioData(ab) : null))
+          .then((buf) => {
+            if (buf) this.realVoiceBuf = buf;
+          })
+          .catch(() => {});
       }
 
       if (this.ctx.state !== 'running') {
@@ -344,6 +357,23 @@ class FlapSoundEngine {
       this._scheduleMeow(ctx, out, 0.85, t + 0.09);
     });
     this.haptic([45, 50, 70]);
+  }
+
+  // 播放真猫胖胖实录原声喵叫 (call.wav)，若尚未解码完成则平滑回退至合成音
+  playRealMeow(volume = 0.72, playbackRate = 1.0) {
+    this.withRunningCtx((ctx, out, t) => {
+      if (this.realVoiceBuf) {
+        const src = ctx.createBufferSource();
+        const gain = ctx.createGain();
+        src.buffer = this.realVoiceBuf;
+        src.playbackRate.setValueAtTime(playbackRate, t);
+        gain.gain.setValueAtTime(volume, t);
+        src.connect(gain).connect(out);
+        src.start(t);
+      } else {
+        this._scheduleMeow(ctx, out, playbackRate, t);
+      }
+    });
   }
 
   _scheduleMeow(ctx, out, pitchScale, t) {

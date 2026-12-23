@@ -1,31 +1,32 @@
-# 🚁🏃 飞天 & 跑酷大胖胖 3D · Punpun 3D Arcade
+# 🐾 胖胖海滨跑酷 & 晴空飞跃 · Punpun 3D Arcade
 
 <p align="center">
   <a href="https://hicojuxy.github.io/punpun-arcade/">
-    <img src="./assets/sticker.jpg" alt="飞天 & 跑酷大胖胖 3D" width="210" />
+    <img src="./assets/sticker.jpg" alt="胖胖海滨跑酷 & 晴空飞跃" width="210" />
   </a>
 </p>
 
-> **Three.js 全 3D 盲盒潮玩风双模式休闲街机游戏：以真猫「胖胖 (punpunmaau)」为建模原型，支持「飞天大胖胖 3D」与「胖胖大跑酷 3D」，手机与电脑全屏即点即玩！**
+> **真猫「胖胖 (punpunmaau)」实拍三维毛发雕塑模型 × 胖胖群岛海滨灯塔世界！**  
+> 囊括 **海滨灯塔跑酷**（慢速起步、随分渐进提速、叮叮车木栈登顶）与 **晴空海湾飞跃**（竹蜻蜓穿越灯塔航标）双模式，手机与电脑浏览器全屏即玩。
 
 <p align="center">
-  <a href="https://hicojuxy.github.io/punpun-arcade/?mode=flap">
-    <img src="https://img.shields.io/badge/%F0%9F%9A%81_%E7%8E%A9%E3%80%8C%E9%A3%9E%E5%A4%A9%E5%A4%A7%E8%83%96%E8%83%96_3D%E3%80%8D-Flappy_3D-ff731d?style=for-the-badge" alt="飞天 3D 直达" />
-  </a>
   <a href="https://hicojuxy.github.io/punpun-arcade/?mode=run">
-    <img src="https://img.shields.io/badge/%F0%9F%8F%83_%E7%8E%A9%E3%80%8C%E8%83%96%E8%83%96%E5%A4%A7%E8%B7%91%E9%85%B7_3D%E3%80%8D-Runner_3D-228be6?style=for-the-badge" alt="跑酷 3D 直达" />
+    <img src="https://img.shields.io/badge/%F0%9F%8F%83_%E7%8E%A9%E3%80%8C%E6%B5%B7%E6%BB%A8%E8%83%96%E8%83%96%E8%B7%91%E9%85%B7%E3%80%8D-Coastal_Runner-dc3f22?style=for-the-badge" alt="海滨跑酷直达" />
+  </a>
+  <a href="https://hicojuxy.github.io/punpun-arcade/?mode=flap">
+    <img src="https://img.shields.io/badge/%F0%9F%9A%81_%E7%8E%A9%E3%80%8C%E6%99%B4%E7%A9%BA%E9%A3%9E%E5%A4%A9%E8%83%96%E8%83%96%E3%80%8D-Bay_Flappy-2468a0?style=for-the-badge" alt="晴空飞跃直达" />
   </a>
 </p>
 
 ---
 
-## ✨ 全 3D 重置版核心亮点
+## ✨ 精品重制亮点
 
-- **🐱 精雕 3D 盲盒潮玩「胖胖猫」骨骼角色**：定制 UV 奶油橘虎斑 + 倒 V 雪白开脸贴图、宝石感双高光 3D 琥珀大眼、四肢粉红立体肉垫、五节柔性摇摆尾巴、三段飘逸披风与四大 3D 潮玩挂件（竹蜻蜓、瓦楞纸箱帽、鱼骨滑板、双管喷气背包）。
-- **🏃 胖胖大跑酷 3D (`?mode=run`)**：
-  - 立体阳光猫街与欧式彩色洋楼铁道，**支持顺着有轨电车车头黄色斜坡直接冲上电车车顶飞跃跑酷**！
-  - 360° 空中前空翻跨栏、液化扁平猫饼滑铲钻龙门架、空中急速下砸落地；
-  - 内置 **🚀 猫薄荷喷气背包（直冲云端吃满三排彩虹金币）**、**🧲 3D 吸铁石** 与 **🛹 鱼骨悬浮滑板护盾**。
-- **🚁 飞天大胖胖 3D (`?mode=flap`)**：
-  - 3D 微缩景观视角（旋转荷兰风车、飘浮彩色热气球、蓬松 3D 棉花糖云团、立体麻绳缠绕猫抓柱），支持正中心 `PERFECT` 升调连击、📦 纸箱安全帽护盾与 🚀 皇家罐头连冲。
-- **📱💻 全屏无边框手游级多巴胺 UI**：内置本地 `Three.js` 零外部 CDN 依赖，国内海外手机与电脑秒开即玩。
+- **🐱 实拍重建真猫胖胖三维毛发模型 (`js/realcat/`)**：
+  - 直接复用基于实拍照片与深度估计重建的 480×292 头部网格、`markings.js` 实拍色彩虹膜采样、`body.bin` 连续蒙皮躯干、十万根锥度针毛与 `fleece.js` 各向异性底绒着色器，并内置胖胖真实录音叫声 `call.wav`。
+  - 主菜单近景肖像支持鼠标视线追踪与摸头真猫喵叫；跑酷中实时驱动四足猫科连续蒙皮步态、翘尾摆动与收腿伏地钻栏动作。
+- **🌊 胖胖群岛同宇宙海滨灯塔 3D 美术 (`js/islandArt.js`)**：
+  - 自定义大气散射渐变星空穹顶 Shader + 双层海岸白沫浪花与波光焦散纹大海 Shader；
+  - 随得分从**正午碧海晴空**平滑过渡至**落日橘海**与**灯塔旋转光束、小屋窗户亮灯的繁星海湾之夜**。
+- **🏃 舒适渐进速度曲线**：
+  - 跑酷从 `10.5 m/s` 轻快慢跑起步（配速 `1.00x`），严格随着分数增加平滑加速至高分冲刺，步频与地面位移精确同步不滑步。

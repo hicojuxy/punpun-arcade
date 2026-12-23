@@ -1,53 +1,71 @@
-// 胖胖街机厅 3D 重置版 — WebGLRenderer 主管线、双 3D 世界调度、全屏手势/键鼠控制与高清战绩截图合成
+// 胖胖海滨跑酷 & 晴空飞跃 — 真猫胖胖加载调度、双海岛世界切换、触屏手势与明信片导出总控
 
-import * as THREE from './vendor/three.module.min.js';
-import { MEDALS } from './config.js?v=4';
-import { sound } from './audio.js?v=4';
-import { Flappy3DWorld } from './flappy3d.js?v=4';
-import { Runner3DWorld } from './runner3d.js?v=4';
+import * as T from './vendor/three.module.min.js';
+import { MEDALS } from './config.js?v=5';
+import { sound } from './audio.js?v=5';
+import { RealPunpunActor } from './realcat/actor.js?v=5';
+import { Runner3DWorld } from './runner3d.js?v=5';
+import { Flappy3DWorld } from './flappy3d.js?v=5';
 
 const STORAGE = {
   BEST_FLAP: 'punpun_arcade_best_flap_v1',
   BEST_RUN: 'punpun_arcade_best_run_v1',
 };
 
-class Punpun3DArcadeApp {
+class PunpunIslandArcade {
   constructor() {
-    this.canvas = document.getElementById('webglCanvas');
-    this.renderer = new THREE.WebGLRenderer({
+    this.canvas = document.getElementById('view');
+    this.renderer = new T.WebGLRenderer({
       canvas: this.canvas,
       antialias: true,
       powerPreference: 'high-performance',
-      preserveDrawingBuffer: true, // 支持将实时 3D 画面直接合入战绩纪念明信片！
+      preserveDrawingBuffer: true,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.type = T.PCFShadowMap;
+    this.renderer.outputColorSpace = T.SRGBColorSpace;
 
-    this.flapWorld = new Flappy3DWorld();
-    this.runWorld = new Runner3DWorld();
+    // 单例共享真猫胖胖 3D 雕塑毛发角色
+    this.actor = new RealPunpunActor();
+    this.runWorld = new Runner3DWorld(this.actor);
+    this.flapWorld = new Flappy3DWorld(this.actor);
 
     this.bestScores = {
       flap: parseInt(localStorage.getItem(STORAGE.BEST_FLAP) || '0', 10) || 0,
       run: parseInt(localStorage.getItem(STORAGE.BEST_RUN) || '0', 10) || 0,
     };
 
+    // 默认优先展示「海滨跑酷」模式，同时兼容 ?mode=flap / ?mode=run 参数直达
     const params = new URLSearchParams(window.location.search);
-    this.mode = params.get('mode') === 'run' ? 'run' : 'flap';
-    this.crashTimestamp = 0;
-    this.bannerTimer = null;
+    this.mode = params.get('mode') === 'flap' ? 'flap' : 'run';
+    this.crashAt = 0;
+    this.toastTimer = null;
 
     this.swipeActive = false;
-    this.swipeStart = { x: 0, y: 0 };
-    this.swipedInDrag = false;
+    this.swipeOrigin = { x: 0, y: 0 };
+    this.swipedOnce = false;
 
     this.handleResize();
     this.bindUI();
     this.bindInputs();
     this.switchMode(this.mode, false);
+
+    // 异步加载真猫 body.bin 躯干与十万根锥度毛发
+    this.actor
+      .load()
+      .then(() => {
+        const startBtn = document.getElementById('startBtn');
+        startBtn.disabled = false;
+        this.syncModeStaticText();
+        this.activeWorld.attachActor();
+      })
+      .catch((err) => {
+        console.error(err);
+        const startBtn = document.getElementById('startBtn');
+        startBtn.disabled = false;
+        startBtn.textContent = '出发';
+      });
 
     this.lastTime = performance.now();
     requestAnimationFrame((t) => this.loop(t));
@@ -62,13 +80,13 @@ class Punpun3DArcadeApp {
     const h = window.innerHeight;
     this.renderer.setSize(w, h, false);
     const aspect = w / Math.max(1, h);
-    this.flapWorld.onResize(aspect);
     this.runWorld.onResize(aspect);
+    this.flapWorld.onResize(aspect);
   }
 
   switchMode(newMode, playSfx = true) {
     if (playSfx) sound.playClick();
-    this.mode = newMode === 'run' ? 'run' : 'flap';
+    this.mode = newMode === 'flap' ? 'flap' : 'run';
 
     try {
       const url = new URL(window.location.href);
@@ -76,25 +94,26 @@ class Punpun3DArcadeApp {
       window.history.replaceState({}, '', url);
     } catch (_) {}
 
-    this.closeAllModals();
+    this.closeModals();
     this.activeWorld.reset();
-    this.syncStaticModeUI();
+    this.syncModeStaticText();
     this.syncHUD();
   }
 
-  startGameFromMenu() {
+  startPlay() {
+    if (!this.actor.ready) return;
+    sound.init();
     if (this.mode === 'flap') {
       this.flapWorld.flap();
     } else {
       this.runWorld.startRun();
-      sound.playJump();
     }
     this.syncHUD();
   }
 
   restartCurrent(playSfx = true) {
     if (playSfx) sound.playClick();
-    this.closeAllModals();
+    this.closeModals();
     this.activeWorld.reset();
     this.syncHUD();
   }
@@ -104,26 +123,25 @@ class Punpun3DArcadeApp {
     if (w.state === 'playing') {
       w.state = 'paused';
       sound.playClick();
-      document.getElementById('pauseOverlay').hidden = false;
+      document.getElementById('pauseModal').hidden = false;
     } else if (w.state === 'paused') {
       w.state = 'playing';
       sound.playClick();
-      document.getElementById('pauseOverlay').hidden = true;
+      document.getElementById('pauseModal').hidden = true;
     }
     this.syncHUD();
   }
 
-  closeAllModals() {
-    ['pauseOverlay', 'medalsModal', 'resultModal'].forEach((id) => {
+  closeModals() {
+    ['pauseModal', 'medalsModal', 'resultModal'].forEach((id) => {
       document.getElementById(id).hidden = true;
     });
   }
 
-  // ============ UI 事件绑定 ============
   bindUI() {
     window.addEventListener('resize', () => this.handleResize());
 
-    document.querySelectorAll('[data-mode]').forEach((btn) => {
+    document.querySelectorAll('.chip[data-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const target = btn.getAttribute('data-mode');
         if (target && target !== this.mode) {
@@ -132,15 +150,20 @@ class Punpun3DArcadeApp {
       });
     });
 
-    document.getElementById('startPlayBtn').addEventListener('click', () => {
+    document.getElementById('startBtn').addEventListener('click', () => {
+      this.startPlay();
+    });
+
+    document.getElementById('petCatBtn').addEventListener('click', () => {
       sound.init();
-      this.startGameFromMenu();
+      sound.playRealMeow(0.78, 1.0);
+      this.actor.triggerMeow(0.95);
     });
 
     document.querySelectorAll('.js-btn-sound').forEach((btn) => {
       btn.addEventListener('click', () => {
         sound.toggleMute();
-        this.syncSoundIcon();
+        this.syncSoundLabel();
       });
     });
 
@@ -149,7 +172,7 @@ class Punpun3DArcadeApp {
     });
 
     document.getElementById('resumeBtn').addEventListener('click', () => this.togglePause());
-    document.getElementById('pauseRestartBtn').addEventListener('click', () => this.restartCurrent(true));
+    document.getElementById('restartFromPauseBtn').addEventListener('click', () => this.restartCurrent(true));
 
     document.querySelectorAll('.js-btn-medals').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -166,11 +189,11 @@ class Punpun3DArcadeApp {
       sound.playClick();
       document.getElementById('medalsModal').hidden = true;
       if (this.activeWorld.state === 'paused') {
-        document.getElementById('pauseOverlay').hidden = false;
+        document.getElementById('pauseModal').hidden = false;
       }
     });
 
-    // 跑酷模式底部四向触控键
+    // 跑酷四向辅助软键
     document.querySelectorAll('.js-run-left').forEach((b) =>
       b.addEventListener('pointerdown', () => this.mode === 'run' && this.runWorld.moveLane(-1))
     );
@@ -184,23 +207,44 @@ class Punpun3DArcadeApp {
       b.addEventListener('pointerdown', () => this.mode === 'run' && this.runWorld.slide())
     );
 
-    // 结算弹窗按钮
+    // 结算明信片按钮
     document.getElementById('playAgainBtn').addEventListener('click', () => this.restartCurrent(true));
-    document.getElementById('switchOtherModeBtn').addEventListener('click', () =>
-      this.switchMode(this.mode === 'flap' ? 'run' : 'flap', true)
+    document.getElementById('switchModeResultBtn').addEventListener('click', () =>
+      this.switchMode(this.mode === 'run' ? 'flap' : 'run', true)
     );
-    document.getElementById('saveCardBtn').addEventListener('click', () => {
+    document.getElementById('savePostcardBtn').addEventListener('click', () => {
       sound.playClick();
-      this.export3DPostcard();
+      this.exportPostcard();
     });
   }
 
-  // ============ 全屏 3D 舞台手势与键盘零延迟操控 ============
   bindInputs() {
+    // 鼠标移动时让主菜单待机的真猫胖胖转头看向鼠标！
+    window.addEventListener('pointermove', (e) => {
+      if (this.activeWorld.state === 'ready') {
+        const nx = (e.clientX / Math.max(1, window.innerWidth) - 0.55) * 2;
+        const ny = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
+        this.activeWorld.setGaze(-nx, ny);
+      }
+    });
+
     this.canvas.addEventListener('pointerdown', (e) => {
       sound.init();
+      if (!this.actor.ready) return;
       const w = this.activeWorld;
-      if (w.state === 'paused' || w.state === 'crashed') return;
+
+      // 主菜单待机时点击真猫胖胖：摸头并播放真猫原声喵叫！
+      if (w.state === 'ready') {
+        if (this.mode === 'flap') {
+          this.startPlay();
+        } else {
+          sound.playRealMeow(0.75, 1.02);
+          this.actor.triggerMeow(0.9);
+        }
+        return;
+      }
+
+      if (w.state !== 'playing') return;
 
       if (this.mode === 'flap') {
         this.flapWorld.flap();
@@ -208,10 +252,9 @@ class Punpun3DArcadeApp {
         return;
       }
 
-      // 跑酷 3D 模式：全屏四向超灵敏滑动
       this.swipeActive = true;
-      this.swipedInDrag = false;
-      this.swipeStart = { x: e.clientX, y: e.clientY };
+      this.swipedOnce = false;
+      this.swipeOrigin = { x: e.clientX, y: e.clientY };
       try {
         this.canvas.setPointerCapture(e.pointerId);
       } catch (_) {}
@@ -219,9 +262,8 @@ class Punpun3DArcadeApp {
 
     this.canvas.addEventListener('pointermove', (e) => {
       if (this.mode !== 'run' || !this.swipeActive) return;
-
-      const dx = e.clientX - this.swipeStart.x;
-      const dy = e.clientY - this.swipeStart.y;
+      const dx = e.clientX - this.swipeOrigin.x;
+      const dy = e.clientY - this.swipeOrigin.y;
       const threshold = 20;
       if (Math.abs(dx) < threshold && Math.abs(dy) < threshold) return;
 
@@ -233,23 +275,17 @@ class Punpun3DArcadeApp {
         this.runWorld.slide();
       }
 
-      this.swipedInDrag = true;
-      this.swipeStart = { x: e.clientX, y: e.clientY };
+      this.swipedOnce = true;
+      this.swipeOrigin = { x: e.clientX, y: e.clientY };
       this.syncHUD();
     });
 
     this.canvas.addEventListener('pointerup', (e) => {
-      if (this.mode === 'run' && this.swipeActive) {
-        if (!this.swipedInDrag) {
-          if (this.runWorld.state === 'ready') {
-            this.startGameFromMenu();
-          } else if (this.runWorld.state === 'playing') {
-            const relX = e.clientX / Math.max(1, window.innerWidth);
-            if (relX < 0.32) this.runWorld.moveLane(-1);
-            else if (relX > 0.68) this.runWorld.moveLane(1);
-            else this.runWorld.jump();
-          }
-        }
+      if (this.mode === 'run' && this.swipeActive && !this.swipedOnce && this.runWorld.state === 'playing') {
+        const relX = e.clientX / Math.max(1, window.innerWidth);
+        if (relX < 0.32) this.runWorld.moveLane(-1);
+        else if (relX > 0.68) this.runWorld.moveLane(1);
+        else this.runWorld.jump();
       }
       this.swipeActive = false;
     });
@@ -259,10 +295,10 @@ class Punpun3DArcadeApp {
     });
 
     window.addEventListener('keydown', (e) => {
-      if (e.repeat) return;
+      if (e.repeat || !this.actor.ready) return;
 
       if (!document.getElementById('resultModal').hidden) {
-        if (['Space', 'Enter'].includes(e.code) && performance.now() - this.crashTimestamp > 450) {
+        if (['Space', 'Enter'].includes(e.code) && performance.now() - this.crashAt > 450) {
           e.preventDefault();
           this.restartCurrent(true);
         }
@@ -288,6 +324,11 @@ class Punpun3DArcadeApp {
           this.syncHUD();
         }
       } else {
+        if (this.runWorld.state === 'ready' && ['Space', 'Enter', 'ArrowUp', 'KeyW'].includes(e.code)) {
+          e.preventDefault();
+          this.startPlay();
+          return;
+        }
         if (['ArrowLeft', 'KeyA'].includes(e.code)) {
           e.preventDefault();
           this.runWorld.moveLane(-1);
@@ -309,50 +350,50 @@ class Punpun3DArcadeApp {
     });
   }
 
-  // ============ 界面状态与动态特效同步 ============
-  syncSoundIcon() {
-    const ico = sound.muted ? '🔇' : '🔊';
-    document.querySelectorAll('.js-btn-sound').forEach((b) => (b.textContent = ico));
+  syncSoundLabel() {
+    const label = sound.muted ? '静音' : '声音';
+    document.querySelectorAll('.js-btn-sound').forEach((b) => (b.textContent = label));
   }
 
-  syncStaticModeUI() {
-    const isFlap = this.mode === 'flap';
-    document.querySelectorAll('.mode-switch-btn').forEach((b) => {
-      b.classList.toggle('is-active', b.getAttribute('data-mode') === this.mode);
-    });
-    document.querySelectorAll('.hero-mode-card').forEach((b) => {
-      b.classList.toggle('is-selected', b.getAttribute('data-mode') === this.mode);
+  syncModeStaticText() {
+    const isRun = this.mode === 'run';
+    document.querySelectorAll('.chip[data-mode]').forEach((b) => {
+      b.setAttribute('aria-selected', String(b.getAttribute('data-mode') === this.mode));
     });
 
-    document.querySelector('.js-hero-title').textContent = isFlap ? '飞天大胖胖 3D' : '胖胖大跑酷 3D';
-    document.querySelector('.js-hero-tagline').textContent = isFlap
-      ? '微缩风车热气球世界 · 立体麻绳猫抓柱 · 纸箱防撞帽'
-      : '3D 阳光猫街有轨电车 · 斜坡冲上车顶 · 喷气背包飞上云端';
-    document.querySelector('.js-start-btn-text').textContent = isFlap ? '立即起飞！' : '立即开跑！';
-    document.querySelector('.js-shield-icon').textContent = isFlap ? '📦' : '🛹';
+    document.querySelector('.js-poster-title').textContent = isRun ? '胖胖跑酷' : '飞天大胖胖';
+    document.querySelector('.js-poster-desc').textContent = isRun
+      ? '沿着灯塔海湾的木栈铁道慢跑出发，随着分数越来越快；跳过港口货箱、伏地钻过彩旗木门，顺着斜坡跑上叮叮车顶吃小鱼干。'
+      : '戴上小巧黄铜竹蜻蜓飞越灯塔群岛海湾，穿过红白海港航标柱，吃满小鱼干点亮月光护盾。';
 
-    document.getElementById('flapHintChip').hidden = !isFlap;
-    document.getElementById('runTouchPad').hidden = isFlap;
+    const startBtn = document.getElementById('startBtn');
+    if (this.actor.ready) {
+      startBtn.textContent = isRun ? '出发跑酷' : '起飞巡航';
+    }
 
-    this.syncSoundIcon();
+    document.querySelector('.js-keys-tip').innerHTML = isRun
+      ? '电脑：<kbd>A</kbd><kbd>D</kbd> 或 <kbd>←</kbd><kbd>→</kbd> 变道，<kbd>空格</kbd>/<kbd>W</kbd> 跳，<kbd>S</kbd>/<kbd>↓</kbd> 伏地钻过 · 手机：全屏上下左右滑动'
+      : '电脑：点击画面或按 <kbd>空格</kbd> / <kbd>W</kbd> / <kbd>↑</kbd> 扑腾升空 · 手机：轻点屏幕任意位置起飞';
+
+    document.getElementById('shieldTitle').textContent = isRun ? '冲浪板护盾' : '月光环护盾';
+    this.syncSoundLabel();
   }
 
   syncHUD() {
     const w = this.activeWorld;
-    const isFlap = this.mode === 'flap';
+    const isRun = this.mode === 'run';
     const isReady = w.state === 'ready';
-    const isPlayingOrPaused = w.state === 'playing' || w.state === 'paused';
+    const active = w.state === 'playing' || w.state === 'paused';
 
-    document.getElementById('startOverlay').hidden = !isReady;
-    document.getElementById('liveScoreHud').hidden = isReady;
-    document.getElementById('powerHud').hidden = isReady;
-    document.getElementById('playingControlsHud').hidden = !isPlayingOrPaused;
-    document.querySelector('.js-btn-pause').hidden = !isPlayingOrPaused;
+    document.getElementById('titleScreen').hidden = !isReady;
+    document.getElementById('playHud').hidden = isReady;
+    document.querySelector('.js-btn-pause').hidden = !active;
+    document.getElementById('touchPad').hidden = !(isRun && active);
 
     const score = w.score;
     if (score > this.bestScores[this.mode]) {
       this.bestScores[this.mode] = score;
-      localStorage.setItem(isFlap ? STORAGE.BEST_FLAP : STORAGE.BEST_RUN, String(score));
+      localStorage.setItem(isRun ? STORAGE.BEST_RUN : STORAGE.BEST_FLAP, String(score));
     }
 
     document.querySelectorAll('.js-score').forEach((el) => (el.textContent = score.toLocaleString()));
@@ -361,123 +402,110 @@ class Punpun3DArcadeApp {
     );
     document.querySelectorAll('.js-snacks').forEach((el) => (el.textContent = String(w.snacksTotal || 0)));
 
-    // 护盾胶囊进度
-    const hasShield = isFlap ? w.hasShield : w.hasHoverboard;
-    const cur = isFlap ? w.shieldCharge : w.boardCharge;
-    const target = isFlap ? w.shieldChargeTarget : w.boardChargeTarget;
-    const pct = hasShield ? 100 : Math.min(100, Math.round((cur / target) * 100));
+    const hasShield = isRun ? w.hasHoverboard : w.hasShield;
+    const cur = isRun ? w.boardCharge : w.shieldCharge;
+    const max = isRun ? w.boardChargeTarget : w.shieldChargeTarget;
+    const pct = hasShield ? 100 : Math.min(100, Math.round((cur / max) * 100));
 
-    document.querySelector('.js-shield-fill').style.width = `${pct}%`;
-    document.querySelector('.js-shield-text').textContent = hasShield
-      ? isFlap
-        ? '纸箱护盾已激活 ✓'
-        : '悬浮滑板护体中 ✓'
-      : isFlap
-        ? `纸箱护盾 ${cur}/${target}`
-        : `鱼骨滑板 ${cur}/${target}`;
-    document.getElementById('shieldPill').classList.toggle('is-ready', hasShield);
+    const fill = document.getElementById('shieldFill');
+    fill.style.width = `${pct}%`;
+    fill.classList.toggle('ready', hasShield);
+    document.getElementById('shieldCount').textContent = hasShield ? '已就绪' : `${cur} / ${max}`;
 
-    // 跑酷专属喷气背包与磁铁倒计时
-    const jetPill = document.getElementById('jetpackPill');
-    const magPill = document.getElementById('magnetPill');
-    if (!isFlap && this.runWorld.jetpackTimer > 0) {
-      jetPill.hidden = false;
-      document.getElementById('jetpackSec').textContent = `${this.runWorld.jetpackTimer.toFixed(1)}s`;
+    const speedNote = document.getElementById('speedReadout');
+    if (isRun) {
+      const mult = (this.runWorld.speed / 10.5).toFixed(2);
+      const magTxt = this.runWorld.magnetTimer > 0 ? ` · 磁力 ${this.runWorld.magnetTimer.toFixed(1)}s` : '';
+      speedNote.textContent = `当前配速 ${mult}x${magTxt}`;
     } else {
-      jetPill.hidden = true;
-    }
-
-    if (!isFlap && this.runWorld.magnetTimer > 0) {
-      magPill.hidden = false;
-      document.getElementById('magnetSec').textContent = `${this.runWorld.magnetTimer.toFixed(1)}s`;
-    } else {
-      magPill.hidden = true;
+      const mult = ((3.9 + w.score * 0.035) / 3.9).toFixed(2);
+      speedNote.textContent = `巡航风速 ${Math.min(1.62, Number(mult)).toFixed(2)}x`;
     }
   }
 
-  popScoreNumber() {
-    const numEl = document.getElementById('bigLiveScore');
-    numEl.classList.add('is-popping');
+  popScore() {
+    const el = document.getElementById('liveScore');
+    el.classList.add('is-pop');
     clearTimeout(this.popTimer);
-    this.popTimer = setTimeout(() => numEl.classList.remove('is-popping'), 130);
+    this.popTimer = setTimeout(() => el.classList.remove('is-pop'), 130);
   }
 
-  showBanner(text, variant = 'gold') {
-    const el = document.getElementById('eventBanner');
-    el.textContent = text;
-    el.className = `event-banner ${variant}`;
+  showToast(msg) {
+    const el = document.getElementById('toastBanner');
+    el.textContent = msg;
     el.hidden = false;
-    clearTimeout(this.bannerTimer);
-    this.bannerTimer = setTimeout(() => {
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => {
       el.hidden = true;
-    }, 1850);
+    }, 2100);
   }
 
-  onCrashed() {
-    this.crashTimestamp = performance.now();
+  onCrash() {
+    this.crashAt = performance.now();
     const w = this.activeWorld;
     const score = w.score;
-    const isNewRecord = score > 0 && score >= this.bestScores[this.mode];
+    const isNew = score > 0 && score >= this.bestScores[this.mode];
     this.syncHUD();
 
     const earned = [...MEDALS[this.mode]].reverse().find((m) => score >= m.minScore);
-    const isFlap = this.mode === 'flap';
+    const isRun = this.mode === 'run';
 
     setTimeout(() => {
       if (w.state !== 'crashed') return;
-      document.getElementById('newRecordBadge').hidden = !isNewRecord;
-      document.getElementById('resultHeading').textContent = isFlap ? '竹蜻蜓迫降草坪啦！' : '撞上街区路障啦！';
-      document.getElementById('resultSub').textContent = isFlap
-        ? '飞天大胖胖 3D · 巡航战报'
-        : '胖胖大跑酷 3D · 冲刺战报';
-      document.getElementById('resultMedalIcon').textContent = earned ? earned.icon : '🐾';
-      document.getElementById('resultMedalTitle').textContent = earned ? earned.title : '元气热身小胖猫';
+      document.getElementById('newBestTag').hidden = !isNew;
+      document.getElementById('resultHeading').textContent = isRun
+        ? '撞上路障，坐下喘口气'
+        : '落回木栈桥休息啦';
+      document.getElementById('resultSub').textContent = isRun
+        ? '胖胖海滨跑酷 · 航海记录单'
+        : '飞天大胖胖 · 海湾飞行日志';
+      document.getElementById('resIcon').textContent = earned ? earned.icon : '🐾';
+      document.getElementById('resTitle').textContent = earned ? earned.title : '海风热身小橘猫';
       document.getElementById('finalScore').textContent = score.toLocaleString();
       document.getElementById('finalBest').textContent = this.bestScores[this.mode].toLocaleString();
-      document.getElementById('switchOtherModeBtn').textContent = isFlap
-        ? '🏃 切换到「胖胖大跑酷 3D」'
-        : '🚁 切换到「飞天大胖胖 3D」';
+      document.getElementById('switchModeResultBtn').textContent = isRun
+        ? '切换到「晴空飞跃」玩玩'
+        : '切换到「海滨跑酷」玩玩';
 
       document.getElementById('resultModal').hidden = false;
     }, 550);
   }
 
   openMedalsModal() {
-    document.querySelector('.js-best-flap').textContent = this.bestScores.flap.toLocaleString();
     document.querySelector('.js-best-run').textContent = this.bestScores.run.toLocaleString();
+    document.querySelector('.js-best-flap').textContent = this.bestScores.flap.toLocaleString();
 
     const ace = this.bestScores.flap >= 60 || this.bestScores.run >= 1500;
-    const stamp = document.getElementById('aceCatStamp');
-    stamp.textContent = ace ? '👑 已认证 · 3D 王牌真猫金印' : '🔒 达成任一👑王牌点亮真猫金印';
-    stamp.classList.toggle('locked', !ace);
+    const stamp = document.getElementById('aceStamp');
+    stamp.textContent = ace ? '已盖章 · 双栖王牌真猫邮戳' : '达成任一王牌勋章点亮邮戳';
+    stamp.classList.toggle('unlocked', ace);
 
-    const renderList = (elId, key) => {
+    const fill = (id, key) => {
       const best = this.bestScores[key];
-      document.getElementById(elId).innerHTML = MEDALS[key]
+      document.getElementById(id).innerHTML = MEDALS[key]
         .map((m) => {
-          const ok = best >= m.minScore;
+          const got = best >= m.minScore;
           return `
-            <div class="medal-card${ok ? ' unlocked' : ''}">
-              <div class="mc-top">
-                <span class="mc-ico">${m.icon}</span>
+            <div class="medal-tile${got ? ' got' : ''}">
+              <div class="mt-head">
+                <span class="mt-ico">${m.icon}</span>
                 <div>
-                  <strong style="font-size:13px">${m.title}</strong>
-                  <div style="font-size:11px;color:#d95d16;font-weight:800">目标 ${m.minScore} 分 ${ok ? '✓' : ''}</div>
+                  <strong>${m.title}</strong>
+                  <div style="font-size:11.5px;color:#dc3f22">目标 ${m.minScore} 分 ${got ? '· 已达成' : ''}</div>
                 </div>
               </div>
-              <p class="mc-desc">${m.desc}</p>
+              <p>${m.desc}</p>
             </div>
           `;
         })
         .join('');
     };
 
-    renderList('modalFlapMedals', 'flap');
-    renderList('modalRunMedals', 'run');
+    fill('runMedalGrid', 'run');
+    fill('flapMedalGrid', 'flap');
     document.getElementById('medalsModal').hidden = false;
   }
 
-  // ============ 主 WebGL 3D 渲染帧循环 ============
   loop(now) {
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
@@ -487,13 +515,12 @@ class Punpun3DArcadeApp {
     const prevScore = w.score;
 
     w.update(dt, {
-      onCrash: () => this.onCrashed(),
-      onScorePop: () => this.popScoreNumber(),
-      onCoinPop: () => this.popScoreNumber(),
-      onBanner: (txt, variant) => this.showBanner(txt, variant),
+      onCrash: () => this.onCrash(),
+      onScorePop: () => this.popScore(),
+      onBanner: (txt) => this.showToast(txt),
     });
 
-    if (w.score !== prevScore || this.mode === 'run') {
+    if (w.score !== prevScore || w.state === 'playing') {
       this.syncHUD();
     }
 
@@ -501,83 +528,66 @@ class Punpun3DArcadeApp {
     requestAnimationFrame((t) => this.loop(t));
   }
 
-  // ============ 合成含真实 3D 游戏快照的精美战绩纪念卡 PNG ============
-  export3DPostcard() {
+  exportPostcard() {
     const card = document.createElement('canvas');
     card.width = 760;
     card.height = 460;
     const g = card.getContext('2d');
-    const isFlap = this.mode === 'flap';
+    const isRun = this.mode === 'run';
     const score = this.activeWorld.score;
     const best = this.bestScores[this.mode];
     const earned = [...MEDALS[this.mode]].reverse().find((m) => score >= m.minScore);
 
-    g.fillStyle = '#FFF8EB';
+    // 航空信封底框
+    g.fillStyle = '#FFFDF6';
     g.fillRect(0, 0, 760, 460);
+    g.strokeStyle = '#1F3346';
+    g.lineWidth = 6;
+    g.strokeRect(16, 16, 728, 428);
 
-    g.fillStyle = '#221C18';
-    g.beginPath(); g.roundRect(26, 26, 712, 412, 22); g.fill();
-    g.fillStyle = '#FFFDF9';
-    g.strokeStyle = '#221C18';
-    g.lineWidth = 4;
-    g.beginPath(); g.roundRect(18, 18, 712, 412, 22); g.fill(); g.stroke();
-
-    // 左侧嵌入当前实时 WebGL 3D 游戏场景实拍图！
+    // 左侧嵌入当前真猫 3D 场景快照
     g.save();
     g.beginPath();
-    g.roundRect(42, 44, 286, 360, 16);
+    g.roundRect(38, 38, 294, 384, 14);
     g.clip();
     const sw = this.canvas.width;
     const sh = this.canvas.height;
-    const targetRatio = 286 / 360;
-    let cropW = sw;
-    let cropH = sh;
-    if (sw / sh > targetRatio) cropW = sh * targetRatio;
-    else cropH = sw / targetRatio;
-    g.drawImage(
-      this.canvas,
-      (sw - cropW) / 2,
-      (sh - cropH) / 2,
-      cropW,
-      cropH,
-      42,
-      44,
-      286,
-      360
-    );
+    const ratio = 294 / 384;
+    let cw = sw;
+    let ch = sh;
+    if (sw / sh > ratio) cw = sh * ratio;
+    else ch = sw / ratio;
+    g.drawImage(this.canvas, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 38, 38, 294, 384);
     g.restore();
-    g.strokeStyle = '#221C18';
-    g.lineWidth = 3;
-    g.beginPath(); g.roundRect(42, 44, 286, 360, 16); g.stroke();
 
-    // 右侧战报信息
-    g.fillStyle = '#FF731D';
-    g.font = '900 15px "Avenir Next", "PingFang SC", sans-serif';
-    g.fillText(isFlap ? '🚁 飞天大胖胖 3D · 战绩卡' : '🏃 胖胖大跑酷 3D · 战绩卡', 356, 76);
+    g.fillStyle = '#DC3F22';
+    g.font = '700 15px "Microsoft YaHei", sans-serif';
+    g.fillText(isRun ? '胖胖群岛明信片 · 海滨灯塔跑酷' : '胖胖群岛明信片 · 晴空海湾飞跃', 362, 74);
 
-    g.fillStyle = '#221C18';
-    g.font = '900 68px ui-monospace, SFMono-Regular, Menlo, monospace';
-    g.fillText(score.toLocaleString(), 354, 164);
+    g.fillStyle = '#1F3346';
+    g.font = '900 72px ui-monospace, monospace';
+    g.fillText(score.toLocaleString(), 360, 168);
 
-    g.fillStyle = '#63584F';
-    g.font = '800 16px "Avenir Next", "PingFang SC", sans-serif';
-    g.fillText(`获得称号：${earned ? `${earned.icon} ${earned.title}` : '🐾 元气热身小胖猫'}`, 356, 214);
-    g.fillText(`历史最高：${best.toLocaleString()} 分`, 356, 248);
-    g.fillText(`收集冻干：${this.activeWorld.snacksTotal} 颗`, 356, 282);
+    g.font = '700 17px "Microsoft YaHei", sans-serif';
+    g.fillText(`评定邮戳：${earned ? `${earned.icon} ${earned.title}` : '🐾 海风热身小橘猫'}`, 362, 220);
+    g.fillText(`历史最高：${best.toLocaleString()} 分`, 362, 256);
+    g.fillText(`收集小鱼干：${this.activeWorld.snacksTotal} 条`, 362, 292);
 
-    g.fillStyle = '#221C18';
-    g.beginPath(); g.roundRect(356, 336, 344, 58, 14); g.fill();
-    g.fillStyle = '#FFD43B';
-    g.font = '800 13.5px ui-monospace, monospace';
-    g.fillText(`hicojuxy.github.io/punpun-arcade/?mode=${this.mode}`, 374, 370);
+    g.fillStyle = '#1F3346';
+    g.beginPath();
+    g.roundRect(362, 348, 348, 56, 12);
+    g.fill();
+    g.fillStyle = '#FFB635';
+    g.font = '700 14px ui-monospace, monospace';
+    g.fillText(`hicojuxy.github.io/punpun-arcade/?mode=${this.mode}`, 380, 381);
 
     const a = document.createElement('a');
-    a.download = `punpun-3d-${this.mode}-${score}.png`;
+    a.download = `punpun-island-${this.mode}-${score}.png`;
     a.href = card.toDataURL('image/png');
     a.click();
   }
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  window.punpun3D = new Punpun3DArcadeApp();
+  window.punpunIsland = new PunpunIslandArcade();
 });

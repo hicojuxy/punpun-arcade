@@ -3,219 +3,154 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#8fd8f8" />
+  <meta name="theme-color" content="#399fdc" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>飞天 & 跑酷大胖胖 3D · Punpun 3D Arcade</title>
-  <meta name="description" content="全 3D 盲盒潮玩风休闲街机游戏：以真猫「胖胖 (punpunmaau)」为主角，支持「飞天大胖胖 3D（微缩风车世界钻管）」与「胖胖大跑酷 3D（立体电车冲上车顶 & 喷气背包）」，手机与电脑即点即玩！" />
-  <meta property="og:title" content="飞天 & 跑酷大胖胖 3D · Punpun 3D Arcade" />
-  <meta property="og:description" content="Three.js 全 3D 盲盒潮玩风重置！竹蜻蜓微缩世界飞行 + 立体有轨电车车顶跑酷，手机电脑即点即玩。" />
+  <title>胖胖海滨跑酷 & 晴空飞跃 · Punpun 3D</title>
+  <meta name="description" content="以真猫「胖胖 (punpunmaau)」实拍三维毛发模型为主角的 3D 海岛休闲游戏：包含海滨灯塔栈道跑酷（慢速起步随分提速）与海湾竹蜻蜓晴空飞跃两种玩法，手机与电脑即点即玩。" />
+  <meta property="og:title" content="胖胖海滨跑酷 & 晴空飞跃 · Punpun 3D" />
+  <meta property="og:description" content="真猫胖胖三维毛发模型 × 胖胖群岛海滨灯塔世界，支持手机触屏与电脑键鼠。" />
   <meta property="og:image" content="https://hicojuxy.github.io/punpun-arcade/assets/sticker.jpg" />
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=4" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
 </head>
 <body>
-  <!-- ============ 全屏无边框 WebGL 3D 游戏舞台 ============ -->
-  <div id="stageContainer" class="stage-container">
-    <canvas id="webglCanvas"></canvas>
+  <canvas id="view"></canvas>
 
-    <!-- ============ 顶层糖果毛玻璃悬浮 HUD ============ -->
-    <header class="hud-topbar">
-      <div class="hud-left">
-        <div class="mode-pill-switch" role="tablist" aria-label="3D 玩法模式切换">
-          <button type="button" class="mode-switch-btn is-active" data-mode="flap">
-            <span class="ms-ico">🚁</span>
-            <span>飞天 3D</span>
-          </button>
-          <button type="button" class="mode-switch-btn" data-mode="run">
-            <span class="ms-ico">🏃</span>
-            <span>跑酷 3D</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="hud-right">
-        <div class="stat-capsule gold-cap" title="本局收集冻干金币">
-          <span>🧀</span>
-          <strong class="js-snacks">0</strong>
-        </div>
-        <div class="stat-capsule crown-cap" title="当前模式最高分">
-          <span>👑</span>
-          <strong class="js-best">0</strong>
-        </div>
-        <button type="button" class="candy-circle-btn js-btn-pause" aria-label="暂停" title="暂停 / 继续 (P)" hidden>⏸</button>
-        <button type="button" class="candy-circle-btn js-btn-medals" aria-label="成就勋章" title="勋章馆与真猫胖胖照片">🏅</button>
-        <button type="button" class="candy-circle-btn js-btn-sound" aria-label="音效开关" title="音效开关">🔊</button>
-      </div>
-    </header>
-
-    <!-- ============ 游玩中实时中央巨型立体跳动比分 & 爽感横幅 ============ -->
-    <div id="liveScoreHud" class="live-score-hud" hidden>
-      <div id="bigLiveScore" class="score-3d-num js-score">0</div>
+  <!-- ============ 顶层常驻极简导航角标 ============ -->
+  <nav class="top-bar" aria-label="模式与设置">
+    <div class="mode-chips" role="tablist">
+      <button type="button" class="chip" data-mode="run" aria-selected="true">海滨跑酷</button>
+      <button type="button" class="chip" data-mode="flap" aria-selected="false">晴空飞跃</button>
     </div>
 
-    <div id="eventBanner" class="event-banner" hidden>✨ 正中心穿越 PERFECT! +2</div>
+    <div class="right-tools">
+      <span class="pill dark-pill" title="本局收集小鱼干">小鱼干 <b class="js-snacks">0</b></span>
+      <span class="pill" title="当前模式最高分">最高 <b class="js-best">0</b></span>
+      <button type="button" class="tool-btn js-btn-medals" title="勋章与真猫档案">勋章</button>
+      <button type="button" class="tool-btn js-btn-sound" title="声音开关">声音</button>
+      <button type="button" class="tool-btn js-btn-pause" hidden>暂停 <kbd>Esc</kbd></button>
+    </div>
+  </nav>
 
-    <!-- ============ 游玩中左下护盾与特技道具实时状态条 ============ -->
-    <div id="powerHud" class="power-hud" hidden>
-      <div id="shieldPill" class="power-pill">
-        <span class="pw-icon js-shield-icon">📦</span>
-        <div class="pw-bar-col">
-          <span class="pw-lbl js-shield-text">纸箱护盾 0/5</span>
-          <div class="pw-track">
-            <div class="pw-fill js-shield-fill" style="width: 0%"></div>
-          </div>
-        </div>
-      </div>
+  <!-- ============ 开屏海报主画面（左侧/底部极简海报排版，右侧完整留给真猫胖胖近景特写） ============ -->
+  <section id="titleScreen" class="poster-screen">
+    <p class="eyebrow">胖胖群岛 · 三维真猫特别篇</p>
+    <h1 class="js-poster-title">胖胖跑酷</h1>
+    <p class="lead js-poster-desc">沿着灯塔海湾的木栈铁道慢跑出发，越跑越快；跳过港口货箱、钻过彩旗木门，顺着斜坡跑上叮叮车顶吃小鱼干。</p>
 
-      <div id="jetpackPill" class="power-pill active-buff gold" hidden>
-        <span>🚀 喷气飞行</span>
-        <strong id="jetpackSec">6.5s</strong>
-      </div>
-
-      <div id="magnetPill" class="power-pill active-buff coral" hidden>
-        <span>🧲 吸金磁铁</span>
-        <strong id="magnetSec">8.0s</strong>
-      </div>
+    <div class="poster-actions">
+      <button id="startBtn" type="button" class="main-btn" disabled>正在梳理胖胖的毛发…</button>
+      <button id="petCatBtn" type="button" class="sub-btn">摸摸胖胖</button>
     </div>
 
-    <!-- ============ 游玩中底部轻透操控条（跑酷四向辅助键 / 桌面快捷键角标） ============ -->
-    <div id="playingControlsHud" class="playing-controls-hud" hidden>
-      <div id="flapHintChip" class="hint-chip">
-        🐾 点击屏幕任意处 / 按 <kbd>Space</kbd> 扑腾起飞
+    <p class="keys-tip js-keys-tip">电脑：<kbd>A</kbd><kbd>D</kbd> 或 <kbd>←</kbd><kbd>→</kbd> 变道，<kbd>空格</kbd>/<kbd>W</kbd> 跳，<kbd>S</kbd>/<kbd>↓</kbd> 伏地钻过 · 手机：全屏上下左右滑动</p>
+  </section>
+
+  <!-- ============ 游玩中极简 HUD ============ -->
+  <div id="playHud" class="play-hud" hidden>
+    <div id="liveScore" class="live-score js-score">0</div>
+
+    <!-- 左下角护盾与速度/磁力状态邮票卡 -->
+    <div class="status-card">
+      <div class="st-row">
+        <strong id="shieldTitle">冲浪板护盾</strong>
+        <span id="shieldCount">0 / 10</span>
       </div>
-      <div id="runTouchPad" class="run-touch-pad" hidden>
-        <button type="button" class="touch-pad-btn js-run-left">◀ 左道</button>
-        <button type="button" class="touch-pad-btn jump js-run-up">▲ 翻滚跳</button>
-        <button type="button" class="touch-pad-btn slide js-run-down">▼ 滑铲</button>
-        <button type="button" class="touch-pad-btn js-run-right">右道 ▶</button>
+      <div class="bar-track">
+        <div id="shieldFill" class="bar-fill" style="width: 0%"></div>
       </div>
+      <small id="speedReadout" class="speed-note">巡航配速 1.0x</small>
     </div>
 
-    <!-- ============ 分体式 3D 互动主菜单浮层（中间完全留空展示 3D 胖胖猫本尊！） ============ -->
-    <section id="startOverlay" class="start-overlay">
-      <div class="hero-top-title">
-        <div class="studio-chip">🐾 PUNPUNMAAU 3D TOYBOX</div>
-        <h1 class="candy-logo js-hero-title">飞天大胖胖 3D</h1>
-        <p class="hero-tagline js-hero-tagline">微缩风车小镇 · 立体麻绳猫抓柱 · 纸箱防撞帽</p>
-      </div>
+    <div id="toastBanner" class="toast-pill" hidden></div>
 
-      <!-- 中央透明互动区：直接展现后方 3D 舞台上眨眼晃尾巴的胖胖猫 -->
-      <div class="hero-center-spacer" aria-hidden="true"></div>
-
-      <div class="hero-bottom-dock">
-        <div class="mode-cards-row">
-          <button type="button" class="hero-mode-card is-selected" data-mode="flap">
-            <span class="hm-emoji">🚁</span>
-            <span class="hm-text">
-              <strong>飞天大胖胖</strong>
-              <small>3D 风车小镇钻管</small>
-            </span>
-          </button>
-
-          <button type="button" class="hero-mode-card" data-mode="run">
-            <span class="hm-emoji">🏃</span>
-            <span class="hm-text">
-              <strong>胖胖大跑酷</strong>
-              <small>3D 电车登顶 & 喷气包</small>
-            </span>
-          </button>
-        </div>
-
-        <button id="startPlayBtn" type="button" class="juicy-start-btn">
-          <span class="play-triangle">▶</span>
-          <span class="js-start-btn-text">立即起飞！</span>
-        </button>
-
-        <div class="hero-footer-links">
-          <span class="js-control-brief">支持手机触屏点击/滑动 & 电脑空格/方向键</span>
-          <span>·</span>
-          <a href="https://hicojuxy.github.io/punpun-merge/" target="_blank" rel="noopener">🍮 玩《合成大胖胖》</a>
-          <span>·</span>
-          <a href="https://github.com/hicojuxy" target="_blank" rel="noopener">@hicojuxy</a>
-        </div>
-      </div>
-    </section>
-
-    <!-- ============ 暂停毛玻璃浮层 ============ -->
-    <div id="pauseOverlay" class="modal-backdrop" hidden>
-      <div class="candy-modal mini-modal" role="dialog" aria-modal="true">
-        <div class="modal-badge-icon">⏸</div>
-        <h2>休息一下喵~</h2>
-        <p class="modal-sub">3D 胖胖正在原地揣手手等你回来</p>
-        <div class="modal-btn-stack">
-          <button id="resumeBtn" type="button" class="juicy-btn green">▶ 继续冒险</button>
-          <button id="pauseRestartBtn" type="button" class="juicy-btn cream">↻ 重新开始本局</button>
-        </div>
-      </div>
+    <!-- 触屏与鼠标辅助软键（跑酷四向轻巧圆键，仅跑酷模式显示） -->
+    <div id="touchPad" class="touch-dpad" hidden>
+      <button type="button" class="pad-key js-run-left" aria-label="左移">←</button>
+      <button type="button" class="pad-key primary js-run-up" aria-label="跳跃">跳</button>
+      <button type="button" class="pad-key js-run-down" aria-label="伏地">钻</button>
+      <button type="button" class="pad-key js-run-right" aria-label="右移">→</button>
     </div>
+  </div>
 
-    <!-- ============ 勋章成就柜 & 真猫胖胖本尊档案 ============ -->
-    <div id="medalsModal" class="modal-backdrop" hidden>
-      <div class="candy-modal wide-modal" role="dialog" aria-modal="true" aria-labelledby="medalsHeading">
-        <div class="modal-header">
-          <h2 id="medalsHeading">🏅 胖胖 3D 潮玩成就馆</h2>
-          <button id="closeMedalsBtn" type="button" class="circle-close-btn" aria-label="关闭">✕</button>
-        </div>
-
-        <div class="modal-scroll-area">
-          <div class="real-cat-card">
-            <div class="real-cat-photos">
-              <img src="./assets/punpun-real.jpg" alt="真猫胖胖实拍 1" />
-              <img src="./assets/punpun-3.jpg" alt="真猫胖胖实拍 2" />
-            </div>
-            <div class="real-cat-info">
-              <div class="rc-title-row">
-                <strong>🐱 3D 建模原型：真猫「胖胖」</strong>
-                <span id="aceCatStamp" class="stamp-pill locked">🔒 达成任一👑王牌点亮真猫金印</span>
-              </div>
-              <p>3D 模型严格还原胖胖本尊的奶油橘 M 虎斑额头、倒 V 雪白包子腮帮、粉嫩小鼻头与琥珀大圆眼！</p>
-            </div>
-          </div>
-
-          <h3 class="sec-heading">🚁 飞天大胖胖 3D 勋章（最高 <span class="js-best-flap">0</span> 分）</h3>
-          <div id="modalFlapMedals" class="medals-grid"></div>
-
-          <h3 class="sec-heading">🏃 胖胖大跑酷 3D 勋章（最高 <span class="js-best-run">0</span> 分）</h3>
-          <div id="modalRunMedals" class="medals-grid"></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- ============ 结算战报 & 明信片导出弹窗 ============ -->
-    <div id="resultModal" class="modal-backdrop" hidden>
-      <div class="candy-modal result-modal" role="dialog" aria-modal="true">
-        <div id="newRecordBadge" class="new-record-pill" hidden>🎉 刷新最高纪录！</div>
-        <h2 id="resultHeading">竹蜻蜓安全着陆！</h2>
-        <p id="resultSub" class="modal-sub">飞天大胖胖 3D · 飞行结算</p>
-
-        <div class="rank-showcase">
-          <span id="resultMedalIcon" class="rank-emoji">🐾</span>
-          <div class="rank-meta">
-            <span>本局获得称号</span>
-            <strong id="resultMedalTitle">见习奶猫飞行员</strong>
-          </div>
-        </div>
-
-        <div class="score-compare-grid">
-          <div class="sc-box dark">
-            <span>本局得分</span>
-            <strong id="finalScore">0</strong>
-          </div>
-          <div class="sc-box light">
-            <span>历史最高</span>
-            <strong id="finalBest">0</strong>
-          </div>
-        </div>
-
-        <div class="modal-btn-stack">
-          <button id="playAgainBtn" type="button" class="juicy-btn orange">🐾 再来一把 (Space)</button>
-          <button id="switchOtherModeBtn" type="button" class="juicy-btn blue">🏃 切换到「胖胖大跑酷 3D」</button>
-          <button id="saveCardBtn" type="button" class="juicy-btn cream">📸 保存战绩纪念卡 PNG</button>
-        </div>
+  <!-- ============ 航空信封边框弹窗 1：暂停 ============ -->
+  <div id="pauseModal" class="dialog-mask" hidden>
+    <div class="mail-dialog narrow" role="dialog" aria-modal="true">
+      <h2>歇一会儿</h2>
+      <p>海风正好，胖胖在木栈道上舔了舔爪子。</p>
+      <div class="btn-stack">
+        <button id="resumeBtn" type="button" class="main-btn">继续出发</button>
+        <button id="restartFromPauseBtn" type="button" class="sub-btn">重新开始</button>
       </div>
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=4"></script>
+  <!-- ============ 航空信封边框弹窗 2：勋章与真猫建模档案 ============ -->
+  <div id="medalsModal" class="dialog-mask" hidden>
+    <div class="mail-dialog wide" role="dialog" aria-modal="true" aria-labelledby="medalsHeading">
+      <div class="dlg-head">
+        <h2 id="medalsHeading">海湾邮戳与胖胖本尊</h2>
+        <button id="closeMedalsBtn" type="button" class="sub-btn small">关闭</button>
+      </div>
+
+      <div class="dlg-scroll">
+        <div class="cat-origin-box">
+          <div class="origin-photos">
+            <img src="./assets/punpun-real.jpg" alt="胖胖实拍 1" />
+            <img src="./assets/punpun-3.jpg" alt="胖胖实拍 2" />
+          </div>
+          <div class="origin-copy">
+            <div class="origin-title-line">
+              <strong>真猫原型与三维毛发模型：胖胖 (punpunmaau)</strong>
+              <span id="aceStamp" class="postmark">待解锁王牌邮戳</span>
+            </div>
+            <p>场上奔跑的模型直接复用自实拍深度估计与色彩采样重建的三维胖胖（含眼睑开合、实拍虹膜、连续蒙皮躯干与十万根锥度毛发）。</p>
+          </div>
+        </div>
+
+        <h3 class="sec-title">海滨跑酷邮戳（最高 <span class="js-best-run">0</span> 分）</h3>
+        <div id="runMedalGrid" class="medal-grid"></div>
+
+        <h3 class="sec-title">晴空飞跃邮戳（最高 <span class="js-best-flap">0</span> 分）</h3>
+        <div id="flapMedalGrid" class="medal-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 航空信封边框弹窗 3：本局结算明信片 ============ -->
+  <div id="resultModal" class="dialog-mask" hidden>
+    <div class="mail-dialog result-box" role="dialog" aria-modal="true">
+      <span id="newBestTag" class="record-tag" hidden>新纪录！</span>
+      <h2 id="resultHeading">跑累啦，趴下歇会儿</h2>
+      <p id="resultSub" class="result-caption">海滨灯塔跑酷 · 航海记录单</p>
+
+      <div class="rank-line">
+        <span id="resIcon" class="rank-ico">🐾</span>
+        <div>
+          <small>本局评定邮戳</small>
+          <strong id="resTitle">海风热身猫</strong>
+        </div>
+      </div>
+
+      <div class="score-duo">
+        <div class="score-cell main">
+          <span>本局得分</span>
+          <strong id="finalScore">0</strong>
+        </div>
+        <div class="score-cell">
+          <span>历史最高</span>
+          <strong id="finalBest">0</strong>
+        </div>
+      </div>
+
+      <div class="btn-stack">
+        <button id="playAgainBtn" type="button" class="main-btn">再来一趟 <kbd>空格</kbd></button>
+        <button id="switchModeResultBtn" type="button" class="sub-btn">去玩「晴空飞跃」</button>
+        <button id="savePostcardBtn" type="button" class="sub-btn">导出带三维画面的明信片 PNG</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js?v=5"></script>
 </body>
 </html>
