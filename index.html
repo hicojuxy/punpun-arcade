@@ -3,15 +3,27 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#399fdc" />
+  <meta name="theme-color" content="#2f95d8" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>胖胖海滨跑酷 & 晴空飞跃 · Punpun 3D</title>
   <meta name="description" content="以真猫「胖胖 (punpunmaau)」实拍三维毛发模型为主角的 3D 海岛休闲游戏：包含海滨灯塔栈道跑酷（慢速起步随分提速）与海湾竹蜻蜓晴空飞跃两种玩法，手机与电脑即点即玩。" />
   <meta property="og:title" content="胖胖海滨跑酷 & 晴空飞跃 · Punpun 3D" />
-  <meta property="og:description" content="真猫胖胖三维毛发模型 × 胖胖群岛海滨灯塔世界，支持手机触屏与电脑键鼠。" />
+  <meta property="og:description" content="真猫胖胖三维毛发模型 × 胖胖群岛海滨灯塔世界，支持四档电影级画质与手机/电脑即点即玩。" />
   <meta property="og:image" content="https://hicojuxy.github.io/punpun-arcade/assets/sticker.jpg" />
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=5" />
+  <link rel="stylesheet" href="./styles.css?v=6" />
+  <link rel="modulepreload" href="./js/vendor/three.module.min.js" />
+  <link rel="modulepreload" href="./js/main.js?v=6" />
+  <link rel="modulepreload" href="./js/postfx.js?v=6" />
+  <link rel="modulepreload" href="./js/config.js?v=6" />
+  <link rel="modulepreload" href="./js/audio.js?v=6" />
+  <link rel="modulepreload" href="./js/islandArt.js?v=6" />
+  <link rel="modulepreload" href="./js/runner3d.js?v=6" />
+  <link rel="modulepreload" href="./js/flappy3d.js?v=6" />
+  <link rel="modulepreload" href="./js/realcat/actor.js?v=6" />
+  <link rel="modulepreload" href="./js/realcat/model.js?v=6" />
+  <link rel="modulepreload" href="./js/realcat/fleece.js?v=6" />
+  <link rel="modulepreload" href="./js/realcat/markings.js?v=6" />
 </head>
 <body>
   <canvas id="view"></canvas>
@@ -24,8 +36,9 @@
     </div>
 
     <div class="right-tools">
-      <span class="pill dark-pill" title="本局收集小鱼干">小鱼干 <b class="js-snacks">0</b></span>
+      <span class="pill dark-pill" title="本局收集小鱼干">鱼干 <b class="js-snacks">0</b></span>
       <span class="pill" title="当前模式最高分">最高 <b class="js-best">0</b></span>
+      <button type="button" class="tool-btn js-btn-quality" title="点击切换画面品质档位（流畅/标准/精细/极致）">画质：标准</button>
       <button type="button" class="tool-btn js-btn-medals" title="勋章与真猫档案">勋章</button>
       <button type="button" class="tool-btn js-btn-sound" title="声音开关">声音</button>
       <button type="button" class="tool-btn js-btn-pause" hidden>暂停 <kbd>Esc</kbd></button>
@@ -34,12 +47,19 @@
 
   <!-- ============ 开屏海报主画面（左侧/底部极简海报排版，右侧完整留给真猫胖胖近景特写） ============ -->
   <section id="titleScreen" class="poster-screen">
-    <p class="eyebrow">胖胖群岛 · 三维真猫特别篇</p>
+    <p class="eyebrow">胖胖群岛 · 三维真猫电影画质版</p>
     <h1 class="js-poster-title">胖胖跑酷</h1>
-    <p class="lead js-poster-desc">沿着灯塔海湾的木栈铁道慢跑出发，越跑越快；跳过港口货箱、钻过彩旗木门，顺着斜坡跑上叮叮车顶吃小鱼干。</p>
+    <p class="lead js-poster-desc">沿着灯塔海湾的木栈铁道慢跑出发，随着分数越来越快；跳过港口货箱、伏地钻过彩旗木门，顺着斜坡跑上叮叮车顶吃小鱼干。</p>
+
+    <div id="loadWrap" class="load-progress-wrap">
+      <div class="load-progress-bar">
+        <div id="loadFill" class="load-progress-fill" style="width: 12%"></div>
+      </div>
+      <span id="loadText" class="load-progress-text">正在唤醒胖胖… 12%</span>
+    </div>
 
     <div class="poster-actions">
-      <button id="startBtn" type="button" class="main-btn" disabled>正在梳理胖胖的毛发…</button>
+      <button id="startBtn" type="button" class="main-btn" disabled>正在梳理胖胖毛发…</button>
       <button id="petCatBtn" type="button" class="sub-btn">摸摸胖胖</button>
     </div>
 
@@ -50,7 +70,7 @@
   <div id="playHud" class="play-hud" hidden>
     <div id="liveScore" class="live-score js-score">0</div>
 
-    <!-- 左下角护盾与速度/磁力状态邮票卡 -->
+    <!-- 护盾与速度/磁力状态邮票卡 -->
     <div class="status-card">
       <div class="st-row">
         <strong id="shieldTitle">冲浪板护盾</strong>
@@ -59,7 +79,7 @@
       <div class="bar-track">
         <div id="shieldFill" class="bar-fill" style="width: 0%"></div>
       </div>
-      <small id="speedReadout" class="speed-note">巡航配速 1.0x</small>
+      <small id="speedReadout" class="speed-note">当前配速 1.00x</small>
     </div>
 
     <div id="toastBanner" class="toast-pill" hidden></div>
@@ -73,11 +93,22 @@
     </div>
   </div>
 
-  <!-- ============ 航空信封边框弹窗 1：暂停 ============ -->
+  <!-- ============ 航空信封边框弹窗 1：暂停与画质调节 ============ -->
   <div id="pauseModal" class="dialog-mask" hidden>
     <div class="mail-dialog narrow" role="dialog" aria-modal="true">
       <h2>歇一会儿</h2>
       <p>海风正好，胖胖在木栈道上舔了舔爪子。</p>
+
+      <div class="quality-picker-box">
+        <span class="qp-label">画面品质</span>
+        <div class="quality-pills" role="radiogroup" aria-label="画质档位">
+          <button type="button" class="q-pill" data-q="low">流畅</button>
+          <button type="button" class="q-pill" data-q="mid">标准</button>
+          <button type="button" class="q-pill" data-q="high">精细</button>
+          <button type="button" class="q-pill" data-q="ultra">极致</button>
+        </div>
+      </div>
+
       <div class="btn-stack">
         <button id="resumeBtn" type="button" class="main-btn">继续出发</button>
         <button id="restartFromPauseBtn" type="button" class="sub-btn">重新开始</button>
@@ -96,15 +127,15 @@
       <div class="dlg-scroll">
         <div class="cat-origin-box">
           <div class="origin-photos">
-            <img src="./assets/punpun-real.jpg" alt="胖胖实拍 1" />
-            <img src="./assets/punpun-3.jpg" alt="胖胖实拍 2" />
+            <img src="./assets/punpun-real.jpg" alt="胖胖实拍 1" loading="lazy" />
+            <img src="./assets/punpun-3.jpg" alt="胖胖实拍 2" loading="lazy" />
           </div>
           <div class="origin-copy">
             <div class="origin-title-line">
               <strong>真猫原型与三维毛发模型：胖胖 (punpunmaau)</strong>
               <span id="aceStamp" class="postmark">待解锁王牌邮戳</span>
             </div>
-            <p>场上奔跑的模型直接复用自实拍深度估计与色彩采样重建的三维胖胖（含眼睑开合、实拍虹膜、连续蒙皮躯干与十万根锥度毛发）。</p>
+            <p>场上奔跑的模型复用自实拍深度估计与色彩采样重建的三维胖胖（含眼睑开合、实拍虹膜、连续蒙皮躯干与分级丝绒毛发管线）。</p>
           </div>
         </div>
 
@@ -151,6 +182,30 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=5"></script>
+  <!-- ============ 航空信封边框弹窗 4：手机长按保存明信片高清预览 ============ -->
+  <div id="postcardModal" class="dialog-mask" hidden>
+    <div class="mail-dialog result-box" role="dialog" aria-modal="true">
+      <h2>胖胖群岛航海明信片</h2>
+      <p style="margin-bottom:8px">手机可长按下方明信片保存相册，电脑已自动下载</p>
+      <img id="postcardPreviewImg" class="postcard-preview-img" alt="三维航海明信片预览" />
+      <div class="btn-stack">
+        <button id="closePostcardBtn" type="button" class="main-btn">返回海湾</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.addEventListener('error', function (e) {
+      var btn = document.getElementById('startBtn');
+      var txt = document.getElementById('loadText');
+      if (btn && btn.disabled && e && e.filename && e.filename.indexOf('.js') !== -1) {
+        if (txt) txt.textContent = '网络加载受阻，点击按钮刷新重试';
+        btn.disabled = false;
+        btn.textContent = '点击刷新重试';
+        btn.onclick = function () { window.location.reload(); };
+      }
+    }, true);
+  </script>
+  <script type="module" src="./js/main.js?v=6"></script>
 </body>
 </html>

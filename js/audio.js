@@ -7,8 +7,16 @@ class FlapSoundEngine {
     this.realVoiceBuf = null;
     this.loadingVoice = false;
     this.unlocked = false;
-    this.muted = localStorage.getItem('punpun_flap_muted') === '1';
+    this.muted = this._readMuted();
     this.bindGlobalUnlock();
+  }
+
+  _readMuted() {
+    try {
+      return localStorage.getItem('punpun_flap_muted') === '1';
+    } catch (_) {
+      return false;
+    }
   }
 
   bindGlobalUnlock() {
@@ -110,7 +118,9 @@ class FlapSoundEngine {
 
   toggleMute() {
     this.muted = !this.muted;
-    localStorage.setItem('punpun_flap_muted', this.muted ? '1' : '0');
+    try {
+      localStorage.setItem('punpun_flap_muted', this.muted ? '1' : '0');
+    } catch (_) {}
     if (!this.muted) {
       this.playToggleOn();
     }

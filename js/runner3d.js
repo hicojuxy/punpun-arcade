@@ -2,7 +2,7 @@
 // 真猫胖胖四足步态蒙皮 + 慢速起步随分数平滑渐进提速 + 波浪泡沫大海与灯塔风车绘本海岸
 
 import * as T from './vendor/three.module.min.js';
-import { sound } from './audio.js?v=5';
+import { sound } from './audio.js?v=6';
 import {
   PALETTE,
   addBall,
@@ -18,12 +18,15 @@ import {
   buildMoonlightCan,
   buildPalmTree,
   createAtmosphericSky,
+  createChunkGrassPatch,
   createCoastalSea,
-  flatMat,
+  createSeagullFlock,
+  createSunlitMotes,
   grp,
   sharedLampGlow,
   sharedWindowGlass,
-} from './islandArt.js?v=5';
+  updateWindGrassTime,
+} from './islandArt.js?v=6';
 
 const LANES = [-2.35, 0, 2.35];
 const TRAM_H = 2.65;
@@ -42,11 +45,16 @@ export class Runner3DWorld {
     this.scene.fog = new T.Fog(0xcbf1ef, 52, 168);
 
     this.camera = new T.PerspectiveCamera(52, 1, 0.15, 290);
+    this.sunWorldPos = new T.Vector3(-68, 76, -148);
+    this.nightLevel = 0;
+    this.grassPatches = [];
 
     this._setupLights();
     this.sky = createAtmosphericSky(this.scene, 240);
     this.sea = createCoastalSea(this.scene, { shoreX: -5.6, y: -0.42, width: 240, length: 300 });
     this._buildCoastalWorld();
+    this.seagulls = createSeagullFlock(this.scene, 7, { x: -16, y: 10.5, z: -46 }, 16);
+    this.motes = createSunlitMotes(this.scene, 80, { x: 20, y: 7.5, z: 46 });
 
     this.obstacleGroup = new T.Group();
     this.itemGroup = new T.Group();
@@ -65,7 +73,7 @@ export class Runner3DWorld {
     this.sunLight = new T.DirectionalLight(0xfff5dc, 1.55);
     this.sunLight.position.set(16, 26, 18);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(1024, 1024);
     Object.assign(this.sunLight.shadow.camera, {
       left: -20,
       right: 20,
@@ -230,13 +238,33 @@ export class Runner3DWorld {
         cottage.position.set(10.6 + (i % 3) * 0.8, 0.18, -8);
       }
 
-      // 房屋旁错落的童话松树与暖秋圆树
+      // 房屋旁错落的童话松树与暖秋圆树 + 单 DrawCall 随海风起伏的立体青草海
       const treeA = buildIslandTree(chunk, i % 3, 1.15);
       treeA.position.set(6.8 + (i % 2) * 1.4, 0.1, -2.5);
       const treeB = buildIslandTree(chunk, (i + 1) % 3, 1.3);
       treeB.position.set(14.5, 0.5, -13.2);
 
+      const grassInst = createChunkGrassPatch(chunk, 340);
+      this.grassPatches.push(grassInst);
+
       this.chunks.push(chunk);
+    }
+  }
+
+  applyQuality(tierCfg) {
+    const wantShadow = Boolean(tierCfg.shadows);
+    this.sunLight.castShadow = wantShadow;
+    if (wantShadow && this.sunLight.shadow.mapSize.x !== tierCfg.shadowSize) {
+      this.sunLight.shadow.mapSize.set(tierCfg.shadowSize, tierCfg.shadowSize);
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
+    }
+    const perChunk = Math.max(0, Math.min(340, Math.round((tierCfg.grassCount || 1200) / 12)));
+    for (const patch of this.grassPatches) {
+      patch.count = perChunk;
+      patch.visible = perChunk > 0;
     }
   }
 
@@ -294,12 +322,13 @@ export class Runner3DWorld {
     this.items = [];
     this.puffs = [];
 
-    applyDayCycle(0, {
+    this.nightLevel = applyDayCycle(0, {
       skyMat: this.sky.skyMat,
       seaMat: this.sea.seaMat,
       fog: this.scene.fog,
       sunLight: this.sunLight,
       hemiLight: this.hemiLight,
+      outSunWorld: this.sunWorldPos,
     });
 
     // 主菜单近景肖像机位：真猫胖胖在海岸木栈道上趴坐面向镜头，大海灯塔与木屋环绕身后！
@@ -571,6 +600,9 @@ export class Runner3DWorld {
   update(dt, callbacks = {}) {
     this.elapsed += dt;
     this.sea.seaMat.uniforms.time.value = this.elapsed;
+    updateWindGrassTime(this.elapsed);
+    if (this.seagulls) this.seagulls.update(this.elapsed, dt);
+    if (this.motes) this.motes.update(this.elapsed, this.nightLevel);
 
     // 远景灯塔光束旋转、大风车风帆转动与小邮船随波轻摇
     if (this.lighthouse?.userData.beamPivot) {
@@ -637,7 +669,9 @@ export class Runner3DWorld {
       fog: this.scene.fog,
       sunLight: this.sunLight,
       hemiLight: this.hemiLight,
+      outSunWorld: this.sunWorldPos,
     });
+    this.nightLevel = nightLevel;
     if (this.lighthouse?.userData.beamMat) {
       this.lighthouse.userData.beamMat.opacity = 0.04 + nightLevel * 0.32;
     }

@@ -6,8 +6,15 @@ let noise;
 function seed(){
  if(noise)return noise;
  let key=1931;
- const bytes=Uint8Array.from({length:512*512},()=>((key=Math.imul(key,1664525)+1013904223)>>>24));
- noise=new T.DataTexture(bytes,512,512,T.RedFormat);
+ // 采用四通道 RGBAFormat 替代单通道 RedFormat，100% 兼容 iOS Safari / Android WebGL1 & WebGL2 Mipmap 生成
+ const size=512*512;
+ const bytes=new Uint8Array(size*4);
+ for(let i=0;i<size;i++){
+  const v=(key=Math.imul(key,1664525)+1013904223)>>>24;
+  const o=i*4;
+  bytes[o]=v;bytes[o+1]=v;bytes[o+2]=v;bytes[o+3]=255;
+ }
+ noise=new T.DataTexture(bytes,512,512,T.RGBAFormat);
  noise.wrapS=noise.wrapT=T.RepeatWrapping;
  noise.generateMipmaps=true;
  noise.magFilter=T.LinearFilter;
@@ -181,12 +188,19 @@ function down(mesh,count,ear){
  const hairs=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:1}));
  hairs.name='Fur_Down_'+mesh.name;hairs.userData.down=true;mesh.add(hairs);
 }
-export function groomSurfaces(root,inspect=false){
- for(const name of ['Pinna_L','Pinna_R']){
-  const ear=root.getObjectByName(name);
-  if(ear)down(ear,inspect?15400:5200,true);
+export function groomSurfaces(root,inspect=false,opts={}){
+ const earDownCount=opts.earDown??(inspect?12400:4600);
+ const skullDownCount=opts.skullDown??(inspect?32000:0);
+ if(earDownCount>0){
+  for(const name of ['Pinna_L','Pinna_R']){
+   const ear=root.getObjectByName(name);
+   if(ear)down(ear,earDownCount,true);
+  }
  }
- if(inspect)down(root.getObjectByName('Skull'),97000,false);
+ if(skullDownCount>0){
+  const sk=root.getObjectByName('Skull');
+  if(sk)down(sk,skullDownCount,false);
+ }
  const driver=root.getObjectByName('Eyelids_L');
  root.traverse(o=>{
   if(!o.isMesh)return;

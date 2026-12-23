@@ -1,4 +1,4 @@
-import {scan} from './markings.js?v=5';
+import {scan} from './markings.js?v=6';
 import * as T from '../vendor/three.module.min.js';
 
 const V=T.Vector3, pi=Math.PI, {sin,cos,abs,pow,max,min}=Math;
@@ -370,10 +370,10 @@ function optics(head,s){
  },new T.MeshStandardMaterial({vertexColors:true,roughness:.155}));
  pupil.name='Pupil';
  // A dim reflected window and pinprick sparkle, both inside the lid sweep.
- for(const [x,y,w,h,color] of [[-.043,.021,.0023,.0041,0x2d3943],[-.049,.025,.0023,.0021,0x9ba9b8],[-.034,.025,.0019,.0041,0x333939],[-.057,.008,.0027,.0021,0x272b35]]){
+ for(const [x,y,w,h,color] of [[-.043,.021,.0031,.0052,0x4a5d6e],[-.049,.026,.0034,.0032,0xe8f2ff],[-.033,.025,.0025,.0048,0x647582],[-.057,.008,.0031,.0024,0x454f5e],[.032,-.024,.0022,.002,0x9fb4c8]]){
   const spot=oval(eye,color,x,y,Math.sqrt(r*r-x*x-y*y)+.0023,w,h,.0011);
   spot.quaternion.setFromUnitVectors(new V(0,0,1),spot.position.clone().normalize());
-  spot.material.emissive.setHex(0x10171c);spot.name='Catchlight';
+  spot.material.emissive.setHex(color===0xe8f2ff?0x7d92a8:0x1b2630);spot.name='Catchlight';
  }
  const steps=108,depth=18;
  const lid=patch(head,steps,depth,(a,v)=>[[cos(a)*v,sin(a)*v,0],amber],
@@ -479,9 +479,9 @@ function jawRig(skull){
  };
 }
 
-function makeHead(root,dense){
+function makeHead(root,cfg){
  const head=put(root,new T.Group());head.name='Head';
- const skull=coat(head,[0,0,0],[1,1,1],face,dense?99700:46200,.052,skullShape,480,292);
+ const skull=coat(head,[0,0,0],[1,1,1],face,cfg.headFur,.052,skullShape,cfg.skullCols,cfg.skullRows);
  skull.name='Skull';
  const ears=[ear(head,-1),ear(head,1)];
  const eyes=[optics(head,-1),optics(head,1)];
@@ -499,10 +499,23 @@ function shadow(root,w,h,opacity){
  shade.rotation.x=-pi/2;shade.userData.shade=true;
  return shade;
 }
-async function makeBody(root,dense,base){
- const file=await fetch(base+'body.bin');
- if(!file.ok)throw Error('Could not load body mesh');
- const data=await file.arrayBuffer(),[count,num]=new Uint32Array(data,0,2);
+async function fetchBodyBuffer(url){
+ for(let attempt=0;attempt<2;attempt++){
+  const ctrl=typeof AbortController!=='undefined'?new AbortController():null;
+  const timer=ctrl?setTimeout(()=>ctrl.abort(),8500):null;
+  try{
+   const res=await fetch(url,ctrl?{signal:ctrl.signal}:undefined);
+   if(timer)clearTimeout(timer);
+   if(!res.ok)throw Error('HTTP '+res.status);
+   return await res.arrayBuffer();
+  }catch(e){
+   if(timer)clearTimeout(timer);
+   if(attempt===1)throw e;
+  }
+ }
+}
+async function makeBody(root,cfg,base){
+ const data=await fetchBodyBuffer(base+'body.bin'),[count,num]=new Uint32Array(data,0,2);
  const raw=new Int16Array(data,8,count*3);
  const ids=new Uint16Array(data,8+6*count,num);
  const vertices=Float32Array.from(raw,x=>x*.0001);
@@ -567,7 +580,7 @@ async function makeBody(root,dense,base){
    neck,body,heel,front>.5?side:side+2
   ],j);
  }
- const total=dense?101000:46200,rnd=localRandom(),strand=new T.BufferGeometry();
+ const total=cfg.bodyFur,rnd=localRandom(),strand=new T.BufferGeometry();
  const rest=new Float32Array(total*9),rgb=new Float32Array(total*9),norms=new Float32Array(total*9);
  const anchor=new Uint16Array(total),p=new V(),v=new V(),normal=new V(),dir=new V(),side=new V(),tip=new V();
  for(let i=0;i<total;i++){
@@ -643,7 +656,7 @@ async function makeBody(root,dense,base){
 }
 
 // A continuous tapered tube along a moving spine, with a round tip.
-function makeTail(root){
+function makeTail(root,tailFurCount=4900){
  const N=68,S=28,geo=new T.BufferGeometry(),pts=new Float32Array((N+1)*S*3),colors=[],ids=[];
  for(let i=0;i<=N;i++)for(let j=0;j<S;j++){
   const a=i*S+j,b=i*S+(j+1)%S;
@@ -654,7 +667,7 @@ function makeTail(root){
  const tail=put(root,new T.Mesh(geo,furMat));tail.userData.painted=true;tail.name="Tail";
  const trailShadow=shadow(root,.604,1.887,.72);trailShadow.rotation.z=.205;
  trailShadow.position.set(.316,.003,-2.33);
- const hair=new T.BufferGeometry(),n=4900,filaments=new Float32Array(n*9),tones=[],anchors=[],rnd=localRandom();
+ const hair=new T.BufferGeometry(),n=tailFurCount,filaments=new Float32Array(n*9),tones=[],anchors=[],rnd=localRandom();
  for(let i=0;i<n;i++){
   const k=Math.floor(rnd()*N*S);
   anchors.push(k);
@@ -711,13 +724,25 @@ function makeTail(root){
   f.position.needsUpdate=true;f.normal.needsUpdate=true;
  };
 }
-export async function createCat(dense=true,base='room/'){
-
+const nextFrame=()=>new Promise(r=>setTimeout(r,0));
+function resolveProfile(dense){
+ if(typeof dense==='object'&&dense)return dense;
+ return dense
+  ?{skullCols:480,skullRows:292,headFur:99700,bodyFur:101000,tailFur:4900}
+  :{skullCols:420,skullRows:256,headFur:46200,bodyFur:46200,tailFur:4900};
+}
+export async function createCat(dense=true,base='room/',onProgress=null){
+ const cfg=resolveProfile(dense);
  const root=new T.Group();
- const poseBody=await makeBody(root,dense,base);
- const {head,ears,eyes,jaw}=makeHead(root,dense);
+ if(onProgress)onProgress(0.18,'加载胖胖身体骨架…');
+ const poseBody=await makeBody(root,cfg,base);
+ await nextFrame();
+ if(onProgress)onProgress(0.56,'雕刻胖胖面部与眼眸…');
+ const {head,ears,eyes,jaw}=makeHead(root,cfg);
  head.scale.set(.747,.752,.749);
- const tail=makeTail(root),shade=shadow(root,2.75,4.73,.69);
+ await nextFrame();
+ if(onProgress)onProgress(0.86,'梳理蓬松大尾巴…');
+ const tail=makeTail(root,cfg.tailFur??4900),shade=shadow(root,2.75,4.73,.69);
  put(root,shadow(root,2.41,4.36,.325),-.39,.005,.14);
  let blinkAt=2.95;
  function update(t,{sit=1,nap=0,lounge=0,step=0,pace=0,look=0,tilt=0,pet=0,bow=0,meow=0,reach=0}={}){

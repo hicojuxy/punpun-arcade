@@ -2,7 +2,7 @@
 // 真猫胖胖佩戴轻巧黄铜竹蜻蜓飞跃波浪大海、灯塔群岛与海港航标柱
 
 import * as T from './vendor/three.module.min.js';
-import { sound } from './audio.js?v=5';
+import { sound } from './audio.js?v=6';
 import {
   PALETTE,
   addBall,
@@ -18,9 +18,10 @@ import {
   buildMoonlightCan,
   buildPalmTree,
   createAtmosphericSky,
-  flatMat,
+  createSeagullFlock,
+  createSunlitMotes,
   grp,
-} from './islandArt.js?v=5';
+} from './islandArt.js?v=6';
 
 const FLOOR_Y = -4.2;
 const CEIL_Y = 5.2;
@@ -35,10 +36,14 @@ export class Flappy3DWorld {
     this.scene.fog = new T.Fog(0xcbf1ef, 36, 135);
 
     this.camera = new T.PerspectiveCamera(44, 1, 0.15, 250);
+    this.sunWorldPos = new T.Vector3(-55, 72, -135);
+    this.nightLevel = 0;
 
     this._setupLights();
     this.sky = createAtmosphericSky(this.scene, 210);
     this._buildBayPanorama();
+    this.seagulls = createSeagullFlock(this.scene, 5, { x: 2, y: 3.6, z: -16 }, 9.5);
+    this.motes = createSunlitMotes(this.scene, 55, { x: 22, y: 8.5, z: 18 });
 
     this.pipeGroup = new T.Group();
     this.itemGroup = new T.Group();
@@ -69,42 +74,71 @@ export class Flappy3DWorld {
   _buildBayPanorama() {
     this.bgGroup = grp(this.scene);
 
-    // 1. 底部横贯的海湾水波 Shader 海面
+    // 1. 底部横贯的三维涌浪 + 菲涅尔晚霞反射 + 落日碎金光道大海 Shader
     this.baySeaMat = new T.ShaderMaterial({
       transparent: true,
       uniforms: {
         time: { value: 0 },
-        sea: { value: new T.Color(0x19b0bd) },
-        deep: { value: new T.Color(0x0b6aa4) },
-        fogColor: { value: new T.Color(0xcbf1ef) },
+        sea: { value: new T.Color(0x16b3c0) },
+        deep: { value: new T.Color(0x0a629e) },
+        skyTop: { value: new T.Color(0x2f95d8) },
+        fogColor: { value: new T.Color(0xc8f2f0) },
+        sunColor: { value: new T.Color(0xfff6e0) },
+        sunDir: { value: new T.Vector3(-0.38, 0.42, -0.82).normalize() },
       },
       vertexShader: `
+        precision highp float;
+        uniform float time;
         varying vec3 vW;
+        varying float vSwell;
         void main() {
           vec4 wp = modelMatrix * vec4(position, 1.0);
+          float amp = smoothstep(-0.5, -9.0, wp.z) * 0.22;
+          float sw = sin(wp.x * 0.36 + wp.z * 0.25 + time * 1.35) * 0.6
+                   + cos(wp.z * 0.44 - wp.x * 0.22 - time * 1.15) * 0.4;
+          wp.y += sw * amp;
           vW = wp.xyz;
+          vSwell = sw;
           gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
       fragmentShader: `
+        precision highp float;
         varying vec3 vW;
+        varying float vSwell;
         uniform float time;
-        uniform vec3 sea, deep, fogColor;
+        uniform vec3 sea, deep, skyTop, fogColor, sunColor, sunDir;
         void main() {
-          float wave = 0.5 * sin(vW.x * 0.45 + time * 1.3) + 0.35 * cos(vW.z * 0.5 - time * 1.1);
-          vec3 col = mix(sea, deep, smoothstep(-2.0, -24.0, vW.z + wave));
+          float nx = 0.07 * cos(vW.x * 1.15 + vW.z * 0.45 + time * 1.55)
+                   + 0.04 * sin(vW.x * 2.2 - vW.z * 1.3 - time * 2.0);
+          float nz = 0.07 * sin(vW.z * 1.2 - vW.x * 0.4 - time * 1.4)
+                   + 0.04 * cos(vW.z * 2.5 + vW.x * 1.1 + time * 1.85);
+          vec3 N = normalize(vec3(nx, 1.0, nz));
+          vec3 V = normalize(cameraPosition - vW);
+
+          vec3 col = mix(sea, deep, smoothstep(-2.0, -26.0, vW.z + vSwell));
+          col = mix(vec3(0.56, 0.96, 0.89), col, smoothstep(-1.2, -7.5, vW.z));
+
+          float fresnel = pow(1.0 - max(0.0, dot(N, V)), 3.5);
+          col = mix(col, mix(fogColor, skyTop, 0.36), clamp(fresnel * 0.56, 0.0, 0.6));
+
+          vec3 H = normalize(normalize(sunDir) + V);
+          float spec = pow(max(0.0, dot(N, H)), 88.0) * 1.38 + pow(max(0.0, dot(N, H)), 22.0) * 0.2;
+          col += sunColor * spec * smoothstep(-1.5, -6.5, vW.z);
+
           float rip = abs(fract(vW.x * 0.32 + 0.12 * sin(vW.z * 0.7 + time) + time * 0.06) - 0.5);
-          float glint = (1.0 - smoothstep(0.012, 0.05, rip)) * smoothstep(0.85, 1.35, sin(vW.x * 1.2 + time) + 0.6 * cos(vW.z * 1.5 - time));
-          float nearFoam = 1.0 - smoothstep(0.08, 0.32, abs(vW.z + 1.8 + 0.22 * sin(vW.x * 0.6 + time * 1.8)));
-          col = mix(col, vec3(1.0), clamp(glint * 0.42 + nearFoam * 0.55, 0.0, 1.0));
+          float glint = (1.0 - smoothstep(0.011, 0.046, rip)) * smoothstep(0.86, 1.35, sin(vW.x * 1.2 + time) + 0.6 * cos(vW.z * 1.5 - time));
+          float nearFoam = 1.0 - smoothstep(0.06, 0.3, abs(vW.z + 1.65 + 0.24 * sin(vW.x * 0.58 + time * 1.85)));
+          col = mix(col, vec3(1.02, 1.01, 0.99), clamp(glint * 0.38 + nearFoam * 0.68, 0.0, 1.0));
+
           float d = length(vW - cameraPosition);
           col = mix(col, fogColor, smoothstep(38.0, 130.0, d));
-          gl_FragColor = vec4(col, 0.94);
+          gl_FragColor = vec4(col, 0.95);
           #include <colorspace_fragment>
         }
       `,
     });
-    const seaPlane = new T.Mesh(new T.PlaneGeometry(160, 110), this.baySeaMat);
+    const seaPlane = new T.Mesh(new T.PlaneGeometry(165, 115, 72, 56), this.baySeaMat);
     seaPlane.rotation.x = -Math.PI / 2;
     seaPlane.position.set(0, FLOOR_Y - 0.18, -32);
     this.bgGroup.add(seaPlane);
@@ -177,6 +211,19 @@ export class Flappy3DWorld {
     this.actor.attachTo(this.scene);
   }
 
+  applyQuality(tierCfg) {
+    const wantShadow = Boolean(tierCfg.shadows);
+    this.sunLight.castShadow = wantShadow;
+    const sz = Math.min(2048, tierCfg.shadowSize || 1024);
+    if (wantShadow && this.sunLight.shadow.mapSize.x !== sz) {
+      this.sunLight.shadow.mapSize.set(sz, sz);
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
+    }
+  }
+
   reset() {
     this.state = 'ready';
     this.score = 0;
@@ -204,12 +251,13 @@ export class Flappy3DWorld {
     this.items = [];
     this.puffs = [];
 
-    applyDayCycle(0, {
+    this.nightLevel = applyDayCycle(0, {
       skyMat: this.sky.skyMat,
       seaMat: this.baySeaMat,
       fog: this.scene.fog,
       sunLight: this.sunLight,
       hemiLight: this.hemiLight,
+      outSunWorld: this.sunWorldPos,
     });
 
     // 主菜单近景肖像机位：真猫胖胖趴坐在阳光海湾木栈桥上，身后是碧海邮船与灯塔岛！
@@ -236,8 +284,8 @@ export class Flappy3DWorld {
 
   _positionPlayCamera() {
     const aspect = this.camera.aspect;
-    const zDist = aspect < 0.75 ? 19.2 : aspect < 1.1 ? 16.5 : 14.2;
-    const xAim = aspect < 0.75 ? 0.5 : 0;
+    const zDist = aspect < 0.75 ? 20.4 : aspect < 1.1 ? 16.8 : 14.2;
+    const xAim = aspect < 0.75 ? -0.35 : 0;
     return { x: xAim, y: 0.45, z: zDist };
   }
 
@@ -342,6 +390,8 @@ export class Flappy3DWorld {
   update(dt, callbacks = {}) {
     this.elapsed += dt;
     this.baySeaMat.uniforms.time.value = this.elapsed;
+    if (this.seagulls) this.seagulls.update(this.elapsed, dt);
+    if (this.motes) this.motes.update(this.elapsed, this.nightLevel);
     this._updatePuffs(dt);
 
     // 远景群岛风车与灯塔光束转动、邮船轻摇
@@ -403,12 +453,13 @@ export class Flappy3DWorld {
     const dx = speed * dt;
 
     this._scrollPanorama(dx);
-    applyDayCycle(Math.min(1, this.score / 48), {
+    this.nightLevel = applyDayCycle(Math.min(1, this.score / 48), {
       skyMat: this.sky.skyMat,
       seaMat: this.baySeaMat,
       fog: this.scene.fog,
       sunLight: this.sunLight,
       hemiLight: this.hemiLight,
+      outSunWorld: this.sunWorldPos,
     });
 
     // 1. 真猫胖胖空中竹蜻蜓滑翔姿态
