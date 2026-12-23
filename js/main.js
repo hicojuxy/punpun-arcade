@@ -778,8 +778,8 @@ class PunpunIslandArcade {
     roundRectPath(g, 362, 348, 348, 56, 12);
     g.fill();
     g.fillStyle = '#FFB635';
-    g.font = '700 14px ui-monospace, monospace';
-    g.fillText(`hicojuxy.github.io/punpun-arcade/?mode=${this.mode}`, 380, 381);
+    g.font = '700 15px ui-monospace, monospace';
+    g.fillText(`arcade.punpunmaau.com/?mode=${this.mode}`, 388, 381);
 
     const dataUrl = card.toDataURL('image/png');
     const previewImg = document.getElementById('postcardPreviewImg');

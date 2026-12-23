@@ -1,22 +1,24 @@
 # 🐾 胖胖海滨跑酷 & 晴空飞跃 · Punpun 3D Arcade
 
 <p align="center">
-  <a href="https://hicojuxy.github.io/punpun-arcade/">
+  <a href="https://arcade.punpunmaau.com/">
     <img src="./assets/sticker.jpg" alt="胖胖海滨跑酷 & 晴空飞跃" width="210" />
   </a>
 </p>
 
 > **真猫「胖胖 (punpunmaau)」实拍三维毛发雕塑模型 × 胖胖群岛海滨灯塔世界！**  
-> 囊括 **海滨灯塔跑酷**（慢速起步、随分渐进提速、叮叮车木栈登顶）与 **晴空海湾飞跃**（竹蜻蜓穿越灯塔航标）双模式，手机与电脑浏览器全屏即玩。
+> 囊括 **海滨灯塔跑酷**（慢速起步、随分渐进提速、叮叮车木栈登顶）与 **晴空海湾飞跃**（竹蜻蜓穿越灯塔航标）双模式，Cloudflare 全球边缘加速，手机与电脑浏览器全屏秒开即玩。
 
 <p align="center">
-  <a href="https://hicojuxy.github.io/punpun-arcade/?mode=run">
-    <img src="https://img.shields.io/badge/%F0%9F%8F%83_%E7%8E%A9%E3%80%8C%E6%B5%B7%E6%BB%A8%E8%83%96%E8%83%96%E8%B7%91%E9%85%B7%E3%80%8D-Coastal_Runner-dc3f22?style=for-the-badge" alt="海滨跑酷直达" />
+  <a href="https://arcade.punpunmaau.com/?mode=run">
+    <img src="https://img.shields.io/badge/%F0%9F%8F%83_%E7%8E%A9%E3%80%8C%E6%B5%B7%E6%BB%A8%E8%83%96%E8%83%96%E8%B7%91%E9%85%B7%E3%80%8D-arcade.punpunmaau.com-dc3f22?style=for-the-badge" alt="海滨跑酷直达" />
   </a>
-  <a href="https://hicojuxy.github.io/punpun-arcade/?mode=flap">
+  <a href="https://arcade.punpunmaau.com/?mode=flap">
     <img src="https://img.shields.io/badge/%F0%9F%9A%81_%E7%8E%A9%E3%80%8C%E6%99%B4%E7%A9%BA%E9%A3%9E%E5%A4%A9%E8%83%96%E8%83%96%E3%80%8D-Bay_Flappy-2468a0?style=for-the-badge" alt="晴空飞跃直达" />
   </a>
 </p>
+
+> 备用 GitHub Pages 镜像：[海滨跑酷](https://hicojuxy.github.io/punpun-arcade/?mode=run) · [晴空飞跃](https://hicojuxy.github.io/punpun-arcade/?mode=flap)
 
 ---
 
