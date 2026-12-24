@@ -735,3 +735,241 @@ export function buildMoonlightCan(accentColor = PALETTE.blue) {
   addBall(g, accentColor, 0, 0, 0.39, 0.22, 0.11, 0.07, 1, false);
   return g;
 }
+
+// ============ 7. 新增丰富交互机关与高价值收集物 3D 资产 ============
+
+// 紫金绯红大锦鲤（价值 +5 鱼干 & +25 分）
+export function buildKoiFish() {
+  const g = new T.Group();
+  if (!matCache.has('koi_ruby')) {
+    matCache.set(
+      'koi_ruby',
+      new T.MeshStandardMaterial({
+        color: 0xff5e42,
+        emissive: 0xd9381e,
+        emissiveIntensity: 0.42,
+        roughness: 0.3,
+        flatShading: true,
+      })
+    );
+  }
+  addBall(g, matCache.get('koi_ruby'), 0, 0, 0, 0.24, 0.36, 0.58, 1, false);
+  // 锦鲤背部白金花斑与皇冠金鳍
+  addBall(g, PALETTE.sky, 0, 0.14, 0.06, 0.16, 0.18, 0.32, 1, false);
+  addBall(g, PALETTE.honey, 0, 0.32, -0.04, 0.05, 0.14, 0.24, 0, false);
+  // 飘逸分叉大尾鳍
+  [-0.1, 0.1].forEach((tx) => {
+    const tail = addCyl(g, PALETTE.honey, tx, 0.02, -0.66, 0.28, 0.03, 0.38, 4, false);
+    tail.rotation.x = -Math.PI / 2;
+    tail.rotation.z = tx * 1.8;
+  });
+  addBall(g, PALETTE.ink, 0.16, 0.08, 0.32, 0.055, 0.055, 0.055, 0, false);
+  addBall(g, PALETTE.ink, -0.16, 0.08, 0.32, 0.055, 0.055, 0.055, 0, false);
+  return g;
+}
+
+// 红白条纹海滩太阳伞超级弹跳床（跑酷踩中直冲 6.2m 云端吃彩虹鱼阵！）
+export function buildBeachUmbrellaPad() {
+  const g = new T.Group();
+  addCyl(g, PALETTE.wood, 0, 0.42, 0, 0.09, 0.12, 0.84, 8, false);
+  const canopy = grp(g, 0, 0.86, 0);
+  // 八瓣红白交替海滩太阳伞面
+  for (let i = 0; i < 8; i++) {
+    const seg = new T.Mesh(
+      cachedGeo(`umb_seg_${i % 2}`, () =>
+        new T.ConeGeometry(1.08, 0.44, 3, 1, false, 0, (Math.PI * 2) / 8 + 0.04)
+      ),
+      flatMat(i % 2 === 0 ? PALETTE.red : PALETTE.sky)
+    );
+    seg.rotation.y = (i * Math.PI * 2) / 8;
+    seg.castShadow = true;
+    canopy.add(seg);
+  }
+  // 顶部黄色弹力球纽扣与外圈发光弹簧光环
+  addBall(canopy, PALETTE.honey, 0, 0.24, 0, 0.14, 0.12, 0.14, 0, false);
+  if (!matCache.has('bounce_ring_glow')) {
+    matCache.set(
+      'bounce_ring_glow',
+      new T.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.75, side: T.DoubleSide })
+    );
+  }
+  const ring = new T.Mesh(
+    cachedGeo('bounce_torus', () => new T.TorusGeometry(1.12, 0.04, 8, 28)),
+    matCache.get('bounce_ring_glow')
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = -0.14;
+  canopy.add(ring);
+  g.userData.canopy = canopy;
+  return g;
+}
+
+// 海港发光青蓝加速跳板（跑酷踩中顺风腾跃 +15 分）
+export function buildSpeedBoostPad() {
+  const g = new T.Group();
+  if (!matCache.has('boost_pad_glow')) {
+    matCache.set(
+      'boost_pad_glow',
+      new T.MeshStandardMaterial({
+        color: 0x4ee2ff,
+        emissive: 0x00a8e8,
+        emissiveIntensity: 0.85,
+        roughness: 0.25,
+      })
+    );
+  }
+  const ramp = grp(g, 0, 0.14, 0);
+  ramp.rotation.x = 0.18;
+  addBox(ramp, PALETTE.ink, 0, 0, 0, 1.56, 0.1, 2.2, false);
+  [-0.55, 0.15].forEach((cz) => {
+    const chevL = new T.Mesh(cachedGeo('box', () => new T.BoxGeometry(1, 1, 1)), matCache.get('boost_pad_glow'));
+    chevL.scale.set(0.55, 0.04, 0.16);
+    chevL.position.set(-0.22, 0.06, cz);
+    chevL.rotation.y = 0.55;
+    const chevR = new T.Mesh(cachedGeo('box', () => new T.BoxGeometry(1, 1, 1)), matCache.get('boost_pad_glow'));
+    chevR.scale.set(0.55, 0.04, 0.16);
+    chevR.position.set(0.22, 0.06, cz);
+    chevR.rotation.y = -0.55;
+    ramp.add(chevL, chevR);
+  });
+  return g;
+}
+
+// 叼着紫金大锦鲤低空掠过跑道的调皮海鸥
+export function buildKoiSeagull() {
+  const bird = new T.Group();
+  addBall(bird, 0xffffff, 0, 0, 0, 0.18, 0.16, 0.46, 0, false);
+  addCyl(bird, PALETTE.honey, 0, 0.02, 0.5, 0.02, 0.06, 0.2, 5, false).rotation.x = Math.PI / 2;
+  const wings = [-1, 1].map((s) => {
+    const pivot = grp(bird, s * 0.12, 0.04, 0.02);
+    addBox(pivot, 0xffffff, s * 0.38, 0, 0, 0.74, 0.045, 0.24, false);
+    addBox(pivot, PALETTE.ink, s * 0.82, 0.01, -0.03, 0.22, 0.038, 0.16, false);
+    return { pivot, side: s };
+  });
+  const koi = buildKoiFish();
+  koi.scale.setScalar(0.75);
+  koi.position.set(0, -0.26, 0.42);
+  koi.rotation.y = Math.PI / 2;
+  bird.add(koi);
+  bird.userData.wings = wings;
+  bird.userData.koi = koi;
+  return bird;
+}
+
+// 晴空飞跃专属：金色旋转海风加速风环（钻圈叠升 x2 / x3 / x4 得分倍率！）
+export function buildGoldenWindRing() {
+  const g = new T.Group();
+  if (!matCache.has('wind_ring_gold')) {
+    matCache.set(
+      'wind_ring_gold',
+      new T.MeshStandardMaterial({
+        color: 0xffd54f,
+        emissive: 0xff9f1c,
+        emissiveIntensity: 0.72,
+        roughness: 0.22,
+        metalness: 0.45,
+      })
+    );
+  }
+  if (!matCache.has('wind_ring_inner')) {
+    matCache.set(
+      'wind_ring_inner',
+      new T.MeshBasicMaterial({
+        color: 0x9ef6ff,
+        transparent: true,
+        opacity: 0.35,
+        side: T.DoubleSide,
+      })
+    );
+  }
+  const ring = new T.Mesh(
+    cachedGeo('wind_torus', () => new T.TorusGeometry(1.18, 0.085, 12, 36)),
+    matCache.get('wind_ring_gold')
+  );
+  ring.rotation.y = Math.PI / 2;
+  g.add(ring);
+
+  const inner = new T.Mesh(
+    cachedGeo('wind_inner_torus', () => new T.TorusGeometry(1.04, 0.03, 8, 32)),
+    matCache.get('wind_ring_inner')
+  );
+  inner.rotation.y = Math.PI / 2;
+  g.add(inner);
+
+  // 环周 4 枚旋转白色风帆小羽翼
+  const spinner = grp(g);
+  spinner.rotation.y = Math.PI / 2;
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const fin = addBox(spinner, PALETTE.sky, Math.cos(a) * 1.28, Math.sin(a) * 1.28, 0, 0.28, 0.12, 0.06, false);
+    fin.rotation.z = a + 0.45;
+  }
+  g.userData.spinner = spinner;
+  return g;
+}
+
+// 晴空飞跃专属：海面升腾的七彩半透明泡泡上升洋流柱
+export function buildBubbleUpdraft() {
+  const g = new T.Group();
+  if (!matCache.has('sea_bubble_mat')) {
+    matCache.set(
+      'sea_bubble_mat',
+      new T.MeshStandardMaterial({
+        color: 0xbaf6ff,
+        emissive: 0x4cc9f0,
+        emissiveIntensity: 0.45,
+        roughness: 0.08,
+        transparent: true,
+        opacity: 0.58,
+      })
+    );
+  }
+  const bubbles = [];
+  for (let i = 0; i < 9; i++) {
+    const r = 0.14 + (i % 3) * 0.07;
+    const b = new T.Mesh(cachedGeo('ico_1', () => new T.IcosahedronGeometry(1, 1)), matCache.get('sea_bubble_mat'));
+    const bx = Math.sin(i * 2.1) * 0.36;
+    const by = (i / 9) * 5.2;
+    const bz = Math.cos(i * 1.7) * 0.24;
+    b.position.set(bx, by, bz);
+    b.scale.setScalar(r);
+    g.add(b);
+    bubbles.push({ mesh: b, baseX: bx, yOffset: i / 9, speed: 0.42 + (i % 3) * 0.08, baseR: r });
+  }
+  g.userData.bubbles = bubbles;
+  return g;
+}
+
+// 晴空飞跃专属：粉金海星磁力泡泡道具
+export function buildStarfishMagnet() {
+  const g = new T.Group();
+  if (!matCache.has('starfish_coral')) {
+    matCache.set(
+      'starfish_coral',
+      new T.MeshStandardMaterial({
+        color: 0xff758f,
+        emissive: 0xd9385a,
+        emissiveIntensity: 0.45,
+        roughness: 0.35,
+      })
+    );
+  }
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const arm = new T.Mesh(
+      cachedGeo('star_arm', () => new T.ConeGeometry(0.14, 0.44, 6)),
+      matCache.get('starfish_coral')
+    );
+    arm.position.set(Math.cos(a) * 0.18, Math.sin(a) * 0.18, 0);
+    arm.rotation.z = a - Math.PI / 2;
+    g.add(arm);
+  }
+  addBall(g, PALETTE.honey, 0, 0, 0.06, 0.12, 0.12, 0.08, 0, false);
+  const bubble = new T.Mesh(
+    cachedGeo('ico_1', () => new T.IcosahedronGeometry(1, 1)),
+    matCache.get('sea_bubble_mat') || flatMat(0xbaf6ff)
+  );
+  bubble.scale.setScalar(0.52);
+  g.add(bubble);
+  return g;
+}

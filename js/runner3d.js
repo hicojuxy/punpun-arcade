@@ -2,21 +2,25 @@
 // 真猫胖胖四足步态蒙皮 + 慢速起步随分数平滑渐进提速 + 波浪泡沫大海与灯塔风车绘本海岸
 
 import * as T from './vendor/three.module.min.js';
-import { sound } from './audio.js?v=6';
+import { sound } from './audio.js?v=8';
 import {
   PALETTE,
   addBall,
   addBox,
   addCyl,
   applyDayCycle,
+  buildBeachUmbrellaPad,
   buildGoldenFish,
   buildGrandLighthouse,
   buildIslandCottage,
   buildIslandTree,
   buildIslandWindmill,
+  buildKoiFish,
+  buildKoiSeagull,
   buildMailBoat,
   buildMoonlightCan,
   buildPalmTree,
+  buildSpeedBoostPad,
   createAtmosphericSky,
   createChunkGrassPatch,
   createCoastalSea,
@@ -26,7 +30,7 @@ import {
   sharedLampGlow,
   sharedWindowGlass,
   updateWindGrassTime,
-} from './islandArt.js?v=6';
+} from './islandArt.js?v=8';
 
 const LANES = [-2.35, 0, 2.35];
 const TRAM_H = 2.65;
@@ -309,6 +313,10 @@ export class Runner3DWorld {
     this.boardCharge = 0;
     this.boardChargeTarget = 10;
     this.hasHoverboard = false;
+    this.feverTimer = 0;
+    this.feverDuration = 5.0;
+    this.highBounceAir = false;
+    this.speedPadTimer = 0;
     this.magnetTimer = 0;
     this.boostTimer = 0;
     this.invincibleTimer = 0;
@@ -319,6 +327,9 @@ export class Runner3DWorld {
     while (this.fxGroup.children.length) this.fxGroup.remove(this.fxGroup.children[0]);
 
     this.obstacles = [];
+    this.smashedObstacles = [];
+    this.pads = [];
+    this.koiGulls = [];
     this.items = [];
     this.puffs = [];
 
@@ -408,9 +419,28 @@ export class Runner3DWorld {
 
     if (this.posY > this.groundY + 0.22) {
       this.vy = -24; // 空中急速落地
+      this.highBounceAir = false;
     }
     this.slideTimer = 0.68;
     sound.playSlide();
+  }
+
+  // 主动大招：消耗已就绪的冲浪板，开启 5 秒无敌「海浪破障巨冲」，撞飞一切路障爆分爆鱼干！
+  activateFeverDash(callbacks = {}) {
+    if (this.state !== 'playing') return false;
+    if (!this.hasHoverboard || this.feverTimer > 0) return false;
+
+    this.hasHoverboard = false;
+    this.boardCharge = 0;
+    this.feverTimer = this.feverDuration;
+    this.camShake = 0.85;
+    this.actor.triggerMeow(0.8);
+    sound.playPowerUp(true);
+    this._spawnPuffs(this.posX, this.posY + 0.6, 0, 14, 0x6be8ff);
+    if (callbacks.onBanner) {
+      callbacks.onBanner('🌊 海浪破障巨冲开启 · 5 秒无敌撞飞一切路障！');
+    }
+    return true;
   }
 
   // ============ 海滨特色障碍波次生成（前期宽松平缓，随分数逐步丰富） ============
@@ -468,14 +498,61 @@ export class Runner3DWorld {
       }
     }
 
-    // 月光罐头道具（吸金磁铁 / 海浪冲浪板 / 无敌加速狂奔）
+    // 月光罐头道具（吸金磁铁 / 海浪冲浪板）
     if (this.waveIndex % 5 === 3) {
       const pLane = lanes[Math.floor(Math.random() * 3)];
-      const kind = !this.hasHoverboard && Math.random() < 0.42 ? 'board' : 'magnet';
+      const kind = !this.hasHoverboard && this.feverTimer <= 0 && Math.random() < 0.45 ? 'board' : 'magnet';
       const can = buildMoonlightCan(kind === 'board' ? PALETTE.blue : PALETTE.red);
       can.position.set(LANES[pLane], 0.82, zCenter - 10);
       this.itemGroup.add(can);
       this.items.push({ mesh: can, kind, collected: false });
+    }
+
+    // 新增机关 1：海滩条纹太阳伞超级弹跳床 + 高空云端彩虹鱼阵与紫金大锦鲤！
+    if (this.waveIndex >= 2 && this.waveIndex % 4 === 2) {
+      const uLane = safeLane;
+      const uz = zCenter - 11.5;
+      const padMesh = buildBeachUmbrellaPad();
+      padMesh.position.set(LANES[uLane], 0, uz);
+      this.itemGroup.add(padMesh);
+      this.pads.push({ mesh: padMesh, laneIdx: uLane, kind: 'umbrella', triggered: false, bounceAnim: 0 });
+
+      // 在前方高空铺设云端彩虹拱门鱼阵，最高点放置紫金大锦鲤
+      const arcPts = [
+        [-4.5, 2.8, 'fish'],
+        [-8.5, 4.5, 'fish'],
+        [-12.5, 5.65, 'fish'],
+        [-16.5, 6.15, 'koi'],
+        [-20.5, 5.5, 'fish'],
+        [-24.5, 4.1, 'fish'],
+      ];
+      for (const [dz, hy, fKind] of arcPts) {
+        if (fKind === 'koi') this._addKoiItem(LANES[uLane], hy, uz + dz);
+        else this._addFishItem(LANES[uLane], hy, uz + dz);
+      }
+    } else if (this.waveIndex >= 3 && this.waveIndex % 4 === 0) {
+      // 新增机关 2：海港发光青蓝加速跳板
+      const bMesh = buildSpeedBoostPad();
+      bMesh.position.set(LANES[safeLane], 0, zCenter - 9.5);
+      this.itemGroup.add(bMesh);
+      this.pads.push({ mesh: bMesh, laneIdx: safeLane, kind: 'boostpad', triggered: false, bounceAnim: 0 });
+      this._addKoiItem(LANES[safeLane], 2.55, zCenter - 14.5);
+    }
+
+    // 新增机关 3：低空叼着紫金大锦鲤横穿跑道的调皮海鸥（起跳即可空中截胡！）
+    if (this.waveIndex >= 3 && this.waveIndex % 5 === 1) {
+      const gull = buildKoiSeagull();
+      const fromLeft = Math.random() < 0.7;
+      gull.position.set(fromLeft ? -6.2 : 6.2, 2.28, zCenter - 7);
+      gull.rotation.y = fromLeft ? Math.PI / 2 : -Math.PI / 2;
+      this.itemGroup.add(gull);
+      this.koiGulls.push({
+        mesh: gull,
+        dir: fromLeft ? 1 : -1,
+        baseY: 2.28,
+        stolen: false,
+        phase: Math.random() * 6.28,
+      });
     }
   }
 
@@ -582,6 +659,13 @@ export class Runner3DWorld {
     this.items.push({ mesh: f, kind: 'fish', collected: false });
   }
 
+  _addKoiItem(x, y, z) {
+    const k = buildKoiFish();
+    k.position.set(x, y, z);
+    this.itemGroup.add(k);
+    this.items.push({ mesh: k, kind: 'koi', collected: false });
+  }
+
   _spawnPuffs(x, y, z, count = 6, color = 0xfff4dc) {
     for (let i = 0; i < count; i++) {
       const m = addBall(this.fxGroup, color, x, y, z, 0.18, 0.18, 0.18, 0, false);
@@ -649,9 +733,12 @@ export class Runner3DWorld {
 
     if (this.state !== 'playing') return;
 
-    // 3. 慢速起步 + 严格随分数增加平滑渐进提速！
-    const targetSpd = this.getCurrentSpeed();
-    this.speed += (targetSpd - this.speed) * Math.min(1, dt * 3);
+    // 3. 慢速起步 + 严格随分数增加平滑渐进提速（巨冲或加速板期间获得畅快顺风提速）！
+    if (this.feverTimer > 0) this.feverTimer = Math.max(0, this.feverTimer - dt);
+    if (this.speedPadTimer > 0) this.speedPadTimer = Math.max(0, this.speedPadTimer - dt);
+    const speedMult = this.feverTimer > 0 ? 1.3 : this.speedPadTimer > 0 ? 1.18 : 1.0;
+    const targetSpd = this.getCurrentSpeed() * speedMult;
+    this.speed += (targetSpd - this.speed) * Math.min(1, dt * 4);
     const dz = this.speed * dt;
 
     this.distAcc += dz * 1.05;
@@ -717,6 +804,12 @@ export class Runner3DWorld {
 
       if (Math.abs(ob.mesh.position.z) <= halfL + 0.3 && this.posY >= TRAM_H - 0.55) {
         supportY = Math.max(supportY, TRAM_H);
+        if (!ob.roofVisited) {
+          ob.roofVisited = true;
+          this.score += 12;
+          if (callbacks.onEvent) callbacks.onEvent('run_tram', 1);
+          if (callbacks.onScorePop) callbacks.onScorePop();
+        }
       }
       if (ob.hasRamp) {
         const rampFrontZ = ob.mesh.position.z + halfL + RAMP_LEN;
@@ -731,14 +824,18 @@ export class Runner3DWorld {
 
     if (this.posY > this.groundY || this.vy > 0) {
       this.posY += this.vy * dt;
-      this.vy -= 33.5 * dt;
+      // 太阳伞高空弹射下落段轻盈滑翔，给你充足滞空吃光整条高空彩虹鱼阵！
+      const grav = this.highBounceAir && this.vy < 4 ? 19.5 : 33.5;
+      this.vy -= grav * dt;
       if (this.posY <= this.groundY) {
         this.posY = this.groundY;
         this.vy = 0;
         this.isJumping = false;
+        this.highBounceAir = false;
       }
     } else {
       this.posY = this.groundY;
+      this.highBounceAir = false;
     }
 
     if (this.slideTimer > 0) this.slideTimer = Math.max(0, this.slideTimer - dt);
@@ -780,20 +877,133 @@ export class Runner3DWorld {
         tilt: airH > 0.2 ? -0.18 : 0.12,
       },
       {
-        surfboard: this.hasHoverboard,
-        copter: false,
+        surfboard: this.hasHoverboard || this.feverTimer > 0,
+        copter: this.highBounceAir,
+        copterSpeed: 34,
         shield: false,
+        fever: this.feverTimer > 0,
       }
     );
 
-    // 8. 电影感追尾相机平滑跟随（既展现海湾灯塔与右侧木屋全景，又看清真猫毛茸茸背影与大尾巴！）
+    // 8. 电影感追尾相机平滑跟随（高空滑翔时柔和拉远俯瞰灯塔海湾全景，撞飞路障带微震屏爽感！）
+    const shakeX = this.camShake > 0 ? (Math.random() - 0.5) * this.camShake * 0.22 : 0;
+    const shakeY = this.camShake > 0 ? (Math.random() - 0.5) * this.camShake * 0.18 : 0;
     const camX = this.posX * 0.52 - 0.18;
-    const camY = 3.45 + this.posY * 0.65;
-    const camZ = 5.9 + (this.speed - START_SPEED) * 0.04;
-    this.camera.position.x += (camX - this.camera.position.x) * Math.min(1, dt * 7);
-    this.camera.position.y += (camY - this.camera.position.y) * Math.min(1, dt * 6);
+    const camY = 3.45 + this.posY * 0.72;
+    const camZ = 5.9 + (this.speed - START_SPEED) * 0.04 + (this.highBounceAir ? 1.1 : 0);
+    this.camera.position.x += (camX - this.camera.position.x) * Math.min(1, dt * 7) + shakeX;
+    this.camera.position.y += (camY - this.camera.position.y) * Math.min(1, dt * 6) + shakeY;
     this.camera.position.z += (camZ - this.camera.position.z) * Math.min(1, dt * 6);
-    this.camera.lookAt(this.posX * 0.35, 1.15 + this.posY * 0.55, -7.5);
+    this.camera.lookAt(this.posX * 0.35, 1.15 + this.posY * 0.62, -7.5);
+
+    // 8.5 海滩太阳伞超级弹跳床、海港加速跳板与叼锦鲤海鸥交互
+    for (let i = this.pads.length - 1; i >= 0; i--) {
+      const pd = this.pads[i];
+      pd.mesh.position.z += dz;
+      if (pd.bounceAnim > 0) {
+        pd.bounceAnim = Math.max(0, pd.bounceAnim - dt * 4);
+        if (pd.mesh.userData.canopy) {
+          const s = 1 + Math.sin(pd.bounceAnim * Math.PI * 2) * 0.28;
+          pd.mesh.userData.canopy.scale.set(s, 2 - s, s);
+        }
+      }
+      if (
+        !pd.triggered &&
+        Math.abs(pd.mesh.position.z) < 1.25 &&
+        Math.abs(LANES[pd.laneIdx] - this.posX) < 0.92 &&
+        this.posY < 1.35
+      ) {
+        pd.triggered = true;
+        pd.bounceAnim = 1;
+        this.slideTimer = 0;
+        if (pd.kind === 'umbrella') {
+          this.vy = 19.6;
+          this.isJumping = true;
+          this.highBounceAir = true;
+          this.score += 15;
+          sound.playBounce();
+          this._spawnPuffs(this.posX, 0.9, 0, 12, 0xffe066);
+          if (callbacks.onEvent) callbacks.onEvent('run_bounce', 1);
+          if (callbacks.onScorePop) callbacks.onScorePop();
+          if (callbacks.onBanner) callbacks.onBanner('⛱️ 太阳伞超级弹射 · 飞上云端吃彩虹鱼阵！');
+        } else {
+          this.vy = 11.2;
+          this.isJumping = true;
+          this.speedPadTimer = 2.4;
+          this.score += 15;
+          sound.playJump();
+          this._spawnPuffs(this.posX, 0.3, 0, 10, 0x4ee2ff);
+          if (callbacks.onScorePop) callbacks.onScorePop();
+          if (callbacks.onBanner) callbacks.onBanner('⚡ 海港顺风跳板 · 腾跃加速 +15！');
+        }
+      }
+      if (pd.mesh.position.z > 12) {
+        this.itemGroup.remove(pd.mesh);
+        this.pads.splice(i, 1);
+      }
+    }
+
+    for (let i = this.koiGulls.length - 1; i >= 0; i--) {
+      const kg = this.koiGulls[i];
+      kg.mesh.position.z += dz * 0.88;
+      if (kg.mesh.position.z > -38) {
+        const crossSpd = kg.stolen ? 7.5 : 2.35;
+        kg.mesh.position.x += kg.dir * crossSpd * dt;
+        if (kg.mesh.position.x > 4.2 && !kg.stolen) kg.dir = -1;
+        if (kg.mesh.position.x < -4.2 && !kg.stolen) kg.dir = 1;
+        kg.mesh.rotation.y = kg.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      }
+      kg.mesh.position.y = kg.baseY + Math.sin(this.elapsed * 4.2 + kg.phase) * 0.22 + (kg.stolen ? (this.elapsed % 1) * 0.8 : 0);
+      const flap = Math.sin(this.elapsed * (kg.stolen ? 16 : 9) + kg.phase) * 0.52;
+      for (const w of kg.mesh.userData.wings || []) {
+        w.pivot.rotation.z = w.side * flap;
+      }
+
+      if (
+        !kg.stolen &&
+        Math.abs(kg.mesh.position.z) < 1.35 &&
+        Math.abs(kg.mesh.position.x - this.posX) < 1.25 &&
+        Math.abs(kg.mesh.position.y - (this.posY + 0.85)) < 1.35
+      ) {
+        kg.stolen = true;
+        if (kg.mesh.userData.koi) kg.mesh.userData.koi.visible = false;
+        this.snacksTotal += 5;
+        this.score += 30;
+        sound.playPowerUp(false);
+        this._spawnPuffs(kg.mesh.position.x, kg.mesh.position.y, 0, 12, 0xff875c);
+        this._chargeBoardFromFish(5, callbacks);
+        if (callbacks.onFishGain) callbacks.onFishGain(5);
+        if (callbacks.onEvent) {
+          callbacks.onEvent('run_fish', 5);
+          callbacks.onEvent('any_fish', 5);
+          callbacks.onEvent('any_koi', 1);
+        }
+        if (callbacks.onScorePop) callbacks.onScorePop();
+        if (callbacks.onBanner) callbacks.onBanner('🎏 空中截胡调皮海鸥 · 夺得大锦鲤 +30分 +5鱼干！');
+      }
+
+      if (kg.mesh.position.z > 12 || Math.abs(kg.mesh.position.x) > 18) {
+        this.itemGroup.remove(kg.mesh);
+        this.koiGulls.splice(i, 1);
+      }
+    }
+
+    // 更新被「破障巨冲」撞飞上天旋转翻滚的路障碎片
+    for (let i = this.smashedObstacles.length - 1; i >= 0; i--) {
+      const sm = this.smashedObstacles[i];
+      sm.life -= dt;
+      sm.mesh.position.x += sm.vx * dt;
+      sm.mesh.position.y += sm.vy * dt;
+      sm.mesh.position.z += sm.vz * dt;
+      sm.vy -= 26 * dt;
+      sm.mesh.rotation.x += sm.rx * dt;
+      sm.mesh.rotation.y += sm.ry * dt;
+      sm.mesh.rotation.z += sm.rz * dt;
+      if (sm.life <= 0) {
+        this.obstacleGroup.remove(sm.mesh);
+        this.smashedObstacles.splice(i, 1);
+      }
+    }
 
     // 9. 小金鱼与月光罐头收集
     for (let i = this.items.length - 1; i >= 0; i--) {
@@ -801,9 +1011,10 @@ export class Runner3DWorld {
       it.mesh.position.z += dz;
       it.mesh.rotation.y += dt * 2.8;
 
-      if (!it.collected && it.kind === 'fish' && this.magnetTimer > 0 && it.mesh.position.z > -18 && it.mesh.position.z < 2) {
-        it.mesh.position.x += (this.posX - it.mesh.position.x) * Math.min(1, dt * 12);
-        it.mesh.position.y += (this.posY + 0.7 - it.mesh.position.y) * Math.min(1, dt * 12);
+      const magActive = this.magnetTimer > 0 || this.feverTimer > 0;
+      if (!it.collected && (it.kind === 'fish' || it.kind === 'koi') && magActive && it.mesh.position.z > -20 && it.mesh.position.z < 2.5) {
+        it.mesh.position.x += (this.posX - it.mesh.position.x) * Math.min(1, dt * 13);
+        it.mesh.position.y += (this.posY + 0.7 - it.mesh.position.y) * Math.min(1, dt * 13);
       }
 
       if (
@@ -828,7 +1039,39 @@ export class Runner3DWorld {
       const ob = this.obstacles[i];
       ob.mesh.position.z += (this.speed + ob.extraSpeed) * dt;
 
-      if (this.invincibleTimer <= 0 && Math.abs(LANES[ob.laneIdx] - this.posX) < 0.82) {
+      // 「破障巨冲」激活期间：同车道迎面一切木箱、龙门架、叮叮车直接霸气撞飞上天爆分！
+      if (this.feverTimer > 0 && Math.abs(LANES[ob.laneIdx] - this.posX) < 1.02) {
+        const hitRange = ob.kind === 'tram' ? TRAM_LEN / 2 + 1.1 : 1.45;
+        if (ob.mesh.position.z > -hitRange && ob.mesh.position.z < hitRange * 0.7 && this.posY < 3.1) {
+          this.obstacles.splice(i, 1);
+          this.smashedObstacles.push({
+            mesh: ob.mesh,
+            vx: (ob.laneIdx === 1 ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(LANES[ob.laneIdx])) * (7 + Math.random() * 5),
+            vy: 13 + Math.random() * 5,
+            vz: -18 - Math.random() * 8,
+            rx: (Math.random() - 0.5) * 9,
+            ry: (Math.random() - 0.5) * 9,
+            rz: (Math.random() - 0.5) * 9,
+            life: 1.1,
+          });
+          this.score += 20;
+          this.snacksTotal += 1;
+          this.camShake = 0.75;
+          sound.playSmash();
+          this._spawnPuffs(this.posX, this.posY + 0.9, -1.0, 12, 0xffe066);
+          if (callbacks.onFishGain) callbacks.onFishGain(1);
+          if (callbacks.onEvent) {
+            callbacks.onEvent('run_smash', 1);
+            callbacks.onEvent('run_fish', 1);
+            callbacks.onEvent('any_fish', 1);
+          }
+          if (callbacks.onScorePop) callbacks.onScorePop();
+          if (callbacks.onBanner) callbacks.onBanner('💥 破浪击飞路障 · +20分 +1鱼干！');
+          continue;
+        }
+      }
+
+      if (this.invincibleTimer <= 0 && this.feverTimer <= 0 && Math.abs(LANES[ob.laneIdx] - this.posX) < 0.82) {
         let hit = false;
         const z = ob.mesh.position.z;
 
@@ -874,18 +1117,45 @@ export class Runner3DWorld {
     }
   }
 
+  _chargeBoardFromFish(amount, callbacks) {
+    if (this.hasHoverboard || this.feverTimer > 0) return;
+    this.boardCharge = Math.min(this.boardChargeTarget, this.boardCharge + amount);
+    if (this.boardCharge >= this.boardChargeTarget) {
+      this.hasHoverboard = true;
+      this.boardCharge = this.boardChargeTarget;
+      sound.playPowerUp(false);
+      if (callbacks.onBanner) callbacks.onBanner('🏄 冲浪板已就绪 · 可挡撞击或按 E 开启破障巨冲！');
+    }
+  }
+
   _collectItem(it, callbacks) {
     if (it.kind === 'magnet') {
       this.magnetTimer = 8.0;
       sound.playPowerUp(true);
       this._spawnPuffs(this.posX, this.posY + 0.8, 0, 10, 0xffb635);
-      if (callbacks.onBanner) callbacks.onBanner('月光磁力罐头 · 三道小鱼干自动飞来！');
+      if (callbacks.onBanner) callbacks.onBanner('🧲 月光磁力罐头 · 三道鱼干自动飞来！');
     } else if (it.kind === 'board') {
       this.hasHoverboard = true;
       this.boardCharge = this.boardChargeTarget;
       sound.playPowerUp(false);
       this._spawnPuffs(this.posX, this.posY + 0.7, 0, 10, 0x8ce99a);
-      if (callbacks.onBanner) callbacks.onBanner('踩上海浪冲浪板 · 可抵挡 1 次碰撞！');
+      if (callbacks.onBanner) callbacks.onBanner('🏄 踩上海浪冲浪板 · 按 E 可主动开启破障巨冲！');
+    } else if (it.kind === 'koi') {
+      this.snacksTotal += 5;
+      this.score += 25;
+      this.snackCombo += 2;
+      this.snackComboTimer = 1.3;
+      sound.playPowerUp(false);
+      this._spawnPuffs(it.mesh.position.x, it.mesh.position.y, 0, 10, 0xff7b54);
+      this._chargeBoardFromFish(5, callbacks);
+      if (callbacks.onFishGain) callbacks.onFishGain(5);
+      if (callbacks.onEvent) {
+        callbacks.onEvent('run_fish', 5);
+        callbacks.onEvent('any_fish', 5);
+        callbacks.onEvent('any_koi', 1);
+      }
+      if (callbacks.onScorePop) callbacks.onScorePop();
+      if (callbacks.onBanner) callbacks.onBanner('🎏 捕获云端紫金大锦鲤 · +25分 +5鱼干！');
     } else {
       this.snacksTotal++;
       this.score += 5;
@@ -894,14 +1164,11 @@ export class Runner3DWorld {
       sound.playSnack(this.snackCombo);
       this._spawnPuffs(it.mesh.position.x, it.mesh.position.y, 0, 4, 0xffe484);
 
-      if (!this.hasHoverboard) {
-        this.boardCharge++;
-        if (this.boardCharge >= this.boardChargeTarget) {
-          this.hasHoverboard = true;
-          this.boardCharge = this.boardChargeTarget;
-          sound.playPowerUp(false);
-          if (callbacks.onBanner) callbacks.onBanner('集满 10 条小鱼干 · 冲浪板护盾已就绪！');
-        }
+      this._chargeBoardFromFish(1, callbacks);
+      if (callbacks.onFishGain) callbacks.onFishGain(1);
+      if (callbacks.onEvent) {
+        callbacks.onEvent('run_fish', 1);
+        callbacks.onEvent('any_fish', 1);
       }
       if (callbacks.onScorePop) callbacks.onScorePop();
     }

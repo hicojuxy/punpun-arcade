@@ -408,6 +408,85 @@ class FlapSoundEngine {
     osc.start(t);
     osc.stop(t + 0.3);
   }
+
+  // 海滩太阳伞弹跳床超级弹射音效 "啵嘤——咻！"
+  playBounce() {
+    this.withRunningCtx((ctx, out, t) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(195, t);
+      osc.frequency.exponentialRampToValueAtTime(880, t + 0.24);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.45, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.002, t + 0.28);
+      osc.connect(gain).connect(out);
+      osc.start(t);
+      osc.stop(t + 0.29);
+    });
+    this.haptic([14, 18, 12]);
+  }
+
+  // 跑酷「破障巨冲」撞飞路障爽快击飞和弦音
+  playSmash() {
+    this.withRunningCtx((ctx, out, t) => {
+      [220, 440, 659.25].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = i === 0 ? 'sawtooth' : 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(freq * (i === 0 ? 0.55 : 1.45), t + 0.16);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(i === 0 ? 0.34 : 0.28, t + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.002, t + 0.18);
+        osc.connect(gain).connect(out);
+        osc.start(t);
+        osc.stop(t + 0.19);
+      });
+    });
+    this.haptic([18, 16]);
+  }
+
+  // 飞天模式钻过金色海风加速风环升调竖琴音
+  playWindRing(mult = 2) {
+    this.withRunningCtx((ctx, out, t) => {
+      const shift = Math.min(4, Math.max(1, mult - 1)) * 55;
+      [659.25 + shift, 880 + shift, 1174.66 + shift, 1567.98 + shift].forEach((freq, i) => {
+        const s = t + i * 0.042;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, s);
+        gain.gain.setValueAtTime(0.001, s);
+        gain.gain.linearRampToValueAtTime(0.38, s + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.002, s + 0.26);
+        osc.connect(gain).connect(out);
+        osc.start(s);
+        osc.stop(s + 0.27);
+      });
+    });
+    this.haptic([10, 18, 12]);
+  }
+
+  // 海湾悬赏委托达成 / 解锁新衣橱装扮欢快盖章音
+  playQuestDone() {
+    this.withRunningCtx((ctx, out, t) => {
+      [587.33, 739.99, 880, 1174.66].forEach((freq, i) => {
+        const s = t + i * 0.062;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, s);
+        gain.gain.setValueAtTime(0.001, s);
+        gain.gain.linearRampToValueAtTime(0.42, s + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.002, s + 0.32);
+        osc.connect(gain).connect(out);
+        osc.start(s);
+        osc.stop(s + 0.33);
+      });
+    });
+    this.haptic([16, 22, 26]);
+  }
 }
 
 export const sound = new FlapSoundEngine();

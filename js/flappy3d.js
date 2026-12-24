@@ -2,26 +2,30 @@
 // 真猫胖胖佩戴轻巧黄铜竹蜻蜓飞跃波浪大海、灯塔群岛与海港航标柱
 
 import * as T from './vendor/three.module.min.js';
-import { sound } from './audio.js?v=6';
+import { sound } from './audio.js?v=8';
 import {
   PALETTE,
   addBall,
   addBox,
   addCyl,
   applyDayCycle,
+  buildBubbleUpdraft,
   buildGoldenFish,
+  buildGoldenWindRing,
   buildGrandLighthouse,
   buildIslandCottage,
   buildIslandTree,
   buildIslandWindmill,
+  buildKoiFish,
   buildMailBoat,
   buildMoonlightCan,
   buildPalmTree,
+  buildStarfishMagnet,
   createAtmosphericSky,
   createSeagullFlock,
   createSunlitMotes,
   grp,
-} from './islandArt.js?v=6';
+} from './islandArt.js?v=8';
 
 const FLOOR_Y = -4.2;
 const CEIL_Y = 5.2;
@@ -241,6 +245,11 @@ export class Flappy3DWorld {
     this.hasShield = false;
     this.invincibleTimer = 0;
     this.boostPipesLeft = 0;
+    this.ringMultiplier = 1;
+    this.ringStreak = 0;
+    this.ringBoostTimer = 0;
+    this.magnetTimer = 0;
+    this.inUpdraft = false;
 
     this.pipeIndex = 0;
     while (this.pipeGroup.children.length) this.pipeGroup.remove(this.pipeGroup.children[0]);
@@ -248,6 +257,8 @@ export class Flappy3DWorld {
     while (this.fxGroup.children.length) this.fxGroup.remove(this.fxGroup.children[0]);
 
     this.pipes = [];
+    this.windRings = [];
+    this.updrafts = [];
     this.items = [];
     this.puffs = [];
 
@@ -313,6 +324,14 @@ export class Flappy3DWorld {
     this._spawnPuffs(CAT_X - 0.5, this.catY + 0.2, 0, 4, 0xffffff);
   }
 
+  // 新增微操：收腹速降俯冲（S / ↓ / 触屏下滑），精准切入低位金色风环或低处航标口！
+  dive() {
+    if (this.state !== 'playing' || this.boostPipesLeft > 0) return;
+    this.catVy = Math.min(this.catVy, -7.4);
+    sound.playSlide();
+    this._spawnPuffs(CAT_X, this.catY + 0.35, 0, 4, 0xbaf6ff);
+  }
+
   // 红白灯塔航标立柱管道 + 原木栈台圆盖帽
   _spawnPipePair(xPos) {
     this.pipeIndex++;
@@ -357,19 +376,57 @@ export class Flappy3DWorld {
       passed: false,
     });
 
-    // 管道之间投放立体小金鱼干或发光月光罐头（连冲 3 柱！）
+    // 管道之间投放：月光冲刺罐头 / 海星磁力泡泡 / 金色海风加速环（钻圈叠 x2~x4 倍率！）/ 海面七彩泡泡上升洋流 / 紫金大锦鲤
+    const midX = xPos + 3.2;
+    const clampY = (y) => Math.max(minY - 0.35, Math.min(maxY + 0.35, y));
+
     if (this.pipeIndex % 14 === 7 && this.boostPipesLeft <= 0) {
       const can = buildMoonlightCan(PALETTE.red);
-      can.position.set(xPos + 3.2, gapY, 0);
+      can.position.set(midX, gapY, 0);
       this.itemGroup.add(can);
       this.items.push({ mesh: can, baseY: gapY, kind: 'boost', collected: false });
+    } else if (this.pipeIndex % 11 === 5) {
+      const star = buildStarfishMagnet();
+      const sy = clampY(gapY + (Math.random() - 0.5) * 1.4);
+      star.position.set(midX, sy, 0);
+      this.itemGroup.add(star);
+      this.items.push({ mesh: star, baseY: sy, kind: 'magnet', collected: false });
     } else if (this.pipeIndex % 2 === 1) {
+      // 金色旋转海风加速环：第 1 对航标柱后即刻亮相，钻过升倍率 + 送鱼干！
+      const ry = clampY(gapY + (Math.random() - 0.5) * 1.5);
+      const ring = buildGoldenWindRing();
+      ring.position.set(midX, ry, 0);
+      this.itemGroup.add(ring);
+      this.windRings.push({ mesh: ring, baseY: ry, passed: false, missed: false });
+
+      if (this.pipeIndex % 4 === 3) {
+        const koi = buildKoiFish();
+        koi.rotation.y = Math.PI / 2;
+        koi.position.set(midX, ry, 0);
+        this.itemGroup.add(koi);
+        this.items.push({ mesh: koi, baseY: ry, kind: 'koi', collected: false });
+      } else {
+        const fish = buildGoldenFish();
+        fish.scale.setScalar(1.25);
+        fish.position.set(midX, ry, 0);
+        this.itemGroup.add(fish);
+        this.items.push({ mesh: fish, baseY: ry, kind: 'fish', collected: false });
+      }
+    } else {
       const fish = buildGoldenFish();
       fish.scale.setScalar(1.25);
-      const fy = Math.max(minY - 0.2, Math.min(maxY + 0.2, gapY + (Math.random() - 0.5) * 1.5));
-      fish.position.set(xPos + 3.2, fy, 0);
+      const fy = clampY(gapY + (Math.random() - 0.5) * 1.5);
+      fish.position.set(midX, fy, 0);
       this.itemGroup.add(fish);
       this.items.push({ mesh: fish, baseY: fy, kind: 'fish', collected: false });
+    }
+
+    // 第 2 对航标柱起每隔 3 柱从碧海表面升起一束七彩海泡泡上升洋流柱！
+    if (this.pipeIndex >= 2 && this.pipeIndex % 3 === 2) {
+      const col = buildBubbleUpdraft();
+      col.position.set(midX, FLOOR_Y + 0.1, 0);
+      this.itemGroup.add(col);
+      this.updrafts.push({ mesh: col, rewarded: false });
     }
   }
 
@@ -439,6 +496,8 @@ export class Flappy3DWorld {
     if (this.state !== 'playing') return;
 
     if (this.invincibleTimer > 0) this.invincibleTimer = Math.max(0, this.invincibleTimer - dt);
+    if (this.ringBoostTimer > 0) this.ringBoostTimer = Math.max(0, this.ringBoostTimer - dt);
+    if (this.magnetTimer > 0) this.magnetTimer = Math.max(0, this.magnetTimer - dt);
 
     // 相机从开屏肖像机位丝滑拉远到横版海湾飞行全景机位！
     const playCam = this._positionPlayCamera();
@@ -447,13 +506,13 @@ export class Flappy3DWorld {
     this.camera.position.z += (playCam.z - this.camera.position.z) * Math.min(1, dt * 5.5);
     this.camera.lookAt(playCam.x, 0.25, 0);
 
-    // 飞行速度同样从容起步、随分数温和递进
-    const baseSpd = Math.min(6.3, 3.9 + this.score * 0.035);
-    const speed = this.boostPipesLeft > 0 ? baseSpd * 2.25 : baseSpd;
+    // 飞行速度同样从容起步、随分数温和递进（钻过金色风环获得轻快顺风滑翔提速）
+    const baseSpd = Math.min(6.3, 3.9 + this.score * 0.03);
+    const speed = this.boostPipesLeft > 0 ? baseSpd * 2.25 : this.ringBoostTimer > 0 ? baseSpd * 1.24 : baseSpd;
     const dx = speed * dt;
 
     this._scrollPanorama(dx);
-    this.nightLevel = applyDayCycle(Math.min(1, this.score / 48), {
+    this.nightLevel = applyDayCycle(Math.min(1, this.score / 56), {
       skyMat: this.sky.skyMat,
       seaMat: this.baySeaMat,
       fog: this.scene.fog,
@@ -461,6 +520,34 @@ export class Flappy3DWorld {
       hemiLight: this.hemiLight,
       outSunWorld: this.sunWorldPos,
     });
+
+    // 更新海面七彩泡泡上升洋流柱与柔和浮力托举
+    this.inUpdraft = false;
+    for (let i = this.updrafts.length - 1; i >= 0; i--) {
+      const ud = this.updrafts[i];
+      ud.mesh.position.x -= dx;
+      for (const b of ud.mesh.userData.bubbles || []) {
+        const cycle = (b.yOffset + this.elapsed * b.speed) % 1;
+        b.mesh.position.y = cycle * 5.6;
+        b.mesh.position.x = b.baseX + Math.sin(this.elapsed * 3 + cycle * 6) * 0.16;
+        b.mesh.scale.setScalar(b.baseR * (0.7 + Math.sin(cycle * Math.PI) * 0.55));
+      }
+      if (Math.abs(ud.mesh.position.x - CAT_X) < 1.05 && this.catY < FLOOR_Y + 6.0) {
+        this.inUpdraft = true;
+        if (!ud.rewarded) {
+          ud.rewarded = true;
+          this.score += 3;
+          sound.playSnack(2);
+          if (callbacks.onEvent) callbacks.onEvent('flap_bubble', 1);
+          if (callbacks.onScorePop) callbacks.onScorePop();
+          if (callbacks.onBanner) callbacks.onBanner('🫧 海泡泡上升暖洋流托举 · +3分！');
+        }
+      }
+      if (ud.mesh.position.x < -14) {
+        this.itemGroup.remove(ud.mesh);
+        this.updrafts.splice(i, 1);
+      }
+    }
 
     // 1. 真猫胖胖空中竹蜻蜓滑翔姿态
     if (this.boostPipesLeft > 0) {
@@ -470,7 +557,12 @@ export class Flappy3DWorld {
       this.catVy = 0;
       this.pitchAngle = 0;
     } else {
-      this.catVy = Math.max(-11.2, this.catVy - 21.0 * dt);
+      if (this.inUpdraft) {
+        // 洋流浮力柔和托举防下坠
+        this.catVy = Math.min(5.4, this.catVy + 32.0 * dt);
+      } else {
+        this.catVy = Math.max(-11.2, this.catVy - 21.0 * dt);
+      }
       this.catY += this.catVy * dt;
       if (this.catY > CEIL_Y - 0.6) {
         this.catY = CEIL_Y - 0.6;
@@ -491,25 +583,74 @@ export class Flappy3DWorld {
       this.invincibleTimer <= 0 || Math.floor(this.elapsed * 18) % 2 === 0;
     this.actor.syncGroundShadow(false, 0);
 
+    // nap 降至 0.05 舒展滑翔，彻底消除真猫侧面胸腹网格折叠折痕！
     this.actor.updatePose(
       dt,
       {
         sit: 0,
         lounge: 0,
-        nap: 0.25,
+        nap: 0.05,
         step: this.elapsed * 8,
-        pace: 0.35 + this.flapPulse * 0.45,
+        pace: 0.36 + this.flapPulse * 0.45,
         reach: this.flapPulse * 0.45,
-        look: -0.18, // 飞行时微微转头看玩家与前方！
-        tilt: -0.12,
+        look: -0.18,
+        tilt: -0.1,
       },
       {
         surfboard: false,
         copter: true,
-        copterSpeed: 36,
+        copterSpeed: this.ringBoostTimer > 0 ? 52 : 36,
         shield: this.hasShield,
+        fever: this.ringBoostTimer > 0,
       }
     );
+
+    // 1.5 金色海风加速风环钻圈判定与连穿倍率叠升 (x1 -> x2 -> x3 -> x4)
+    for (let i = this.windRings.length - 1; i >= 0; i--) {
+      const wr = this.windRings[i];
+      wr.mesh.position.x -= dx;
+      if (wr.mesh.userData.spinner) {
+        wr.mesh.userData.spinner.rotation.z += dt * 2.6;
+      }
+
+      if (!wr.passed && !wr.missed && Math.abs(wr.mesh.position.x - CAT_X) < 0.88) {
+        if (Math.abs(this.catY - wr.mesh.position.y) < 1.28) {
+          wr.passed = true;
+          this.ringStreak++;
+          this.ringMultiplier = Math.min(4, 1 + this.ringStreak);
+          this.ringBoostTimer = 0.85;
+          this.snacksTotal += 2;
+          this.score += 2 * this.ringMultiplier;
+          sound.playWindRing(this.ringMultiplier);
+          this._spawnPuffs(wr.mesh.position.x, wr.mesh.position.y, 0, 12, 0xffe066);
+          wr.mesh.scale.setScalar(1.35);
+          if (callbacks.onFishGain) callbacks.onFishGain(2);
+          if (callbacks.onEvent) {
+            callbacks.onEvent('flap_ring', 1);
+            callbacks.onEvent('any_fish', 2);
+          }
+          if (callbacks.onScorePop) callbacks.onScorePop();
+          if (callbacks.onBanner) {
+            callbacks.onBanner(`💫 钻过金色海风环 · 得分倍率升至 x${this.ringMultiplier} (+2鱼干)！`);
+          }
+        }
+      }
+
+      if (wr.passed) {
+        wr.mesh.scale.multiplyScalar(Math.max(0.05, 1 - dt * 5));
+      } else if (!wr.missed && wr.mesh.position.x < CAT_X - 1.2) {
+        wr.missed = true;
+        if (this.ringMultiplier > 1) {
+          this.ringStreak = 0;
+          this.ringMultiplier = 1;
+        }
+      }
+
+      if (wr.mesh.position.x < -14 || wr.mesh.scale.x < 0.12) {
+        this.itemGroup.remove(wr.mesh);
+        this.windRings.splice(i, 1);
+      }
+    }
 
     // 2. 航标柱推进与穿越计分
     const spacing = 6.4;
@@ -528,16 +669,20 @@ export class Flappy3DWorld {
 
       if (!p.passed && p.mesh.position.x < CAT_X) {
         p.passed = true;
-        const isPerfect = this.boostPipesLeft <= 0 && Math.abs(this.catY - p.gapY) < 0.55;
-        let pts = p.isGolden ? 2 : 1;
+        const isPerfect = this.boostPipesLeft <= 0 && Math.abs(this.catY - p.gapY) < 0.58;
+        let pts = (p.isGolden ? 2 : 1) * this.ringMultiplier;
         if (isPerfect) {
           this.perfectStreak++;
-          pts += 1;
+          pts += this.ringMultiplier;
           sound.playScore(true, this.perfectStreak);
           this._spawnPuffs(CAT_X, this.catY, 0, 10, 0xffe484);
+          if (callbacks.onEvent) callbacks.onEvent('flap_perfect', 1);
           if (callbacks.onBanner) {
+            const mTag = this.ringMultiplier > 1 ? ` (${this.ringMultiplier}x风环加成)` : '';
             callbacks.onBanner(
-              this.perfectStreak >= 2 ? `完美中心穿越 x${this.perfectStreak} · +${pts}` : `完美中心穿越 · +${pts}`
+              this.perfectStreak >= 2
+                ? `🎯 完美中心穿越 x${this.perfectStreak} · +${pts}${mTag}`
+                : `🎯 完美中心穿越 · +${pts}${mTag}`
             );
           }
         } else {
@@ -562,34 +707,50 @@ export class Flappy3DWorld {
       }
     }
 
-    // 3. 小鱼干与月光罐头收集
+    // 3. 小鱼干、紫金大锦鲤、海星磁铁与月光罐头收集
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
       it.mesh.position.x -= dx;
+      if (this.magnetTimer > 0 && (it.kind === 'fish' || it.kind === 'koi') && Math.abs(it.mesh.position.x - CAT_X) < 6.8) {
+        it.mesh.position.x += (CAT_X - it.mesh.position.x) * Math.min(1, dt * 11);
+        it.baseY += (this.catY - it.baseY) * Math.min(1, dt * 11);
+      }
       it.mesh.position.y = it.baseY + Math.sin(this.elapsed * 4 + i) * 0.2;
       it.mesh.rotation.y += dt * 2.8;
 
-      if (!it.collected && Math.hypot(it.mesh.position.x - CAT_X, it.mesh.position.y - this.catY) < 1.15) {
+      if (!it.collected && Math.hypot(it.mesh.position.x - CAT_X, it.mesh.position.y - this.catY) < 1.22) {
         it.collected = true;
         if (it.kind === 'boost') {
           this.boostPipesLeft = 3;
           sound.playPowerUp(true);
           this._spawnPuffs(it.mesh.position.x, it.mesh.position.y, 0, 12, 0xffb635);
-          if (callbacks.onBanner) callbacks.onBanner('月光冲刺罐头 · 自动飞跃 3 座航标！');
+          if (callbacks.onBanner) callbacks.onBanner('🚀 月光冲刺罐头 · 自动飞跃 3 座航标！');
+        } else if (it.kind === 'magnet') {
+          this.magnetTimer = 8.5;
+          sound.playPowerUp(true);
+          this._spawnPuffs(it.mesh.position.x, it.mesh.position.y, 0, 12, 0xff758f);
+          if (callbacks.onBanner) callbacks.onBanner('⭐ 海星磁力泡泡 · 8 秒大范围自动吸鱼！');
+        } else if (it.kind === 'koi') {
+          this.snacksTotal += 5;
+          this.score += 12 * this.ringMultiplier;
+          sound.playPowerUp(false);
+          this._spawnPuffs(it.mesh.position.x, it.mesh.position.y, 0, 10, 0xff7b54);
+          this._chargeShieldFromFish(3, callbacks);
+          if (callbacks.onFishGain) callbacks.onFishGain(5);
+          if (callbacks.onEvent) {
+            callbacks.onEvent('any_fish', 5);
+            callbacks.onEvent('any_koi', 1);
+          }
+          if (callbacks.onScorePop) callbacks.onScorePop();
+          if (callbacks.onBanner) callbacks.onBanner('🎏 捕获晴空紫金大锦鲤 · +5鱼干！');
         } else {
           this.snacksTotal++;
-          this.score += 2;
+          this.score += 2 * this.ringMultiplier;
           sound.playSnack(1);
           this._spawnPuffs(it.mesh.position.x, it.mesh.position.y, 0, 6, 0xffe484);
-          if (!this.hasShield) {
-            this.shieldCharge++;
-            if (this.shieldCharge >= this.shieldChargeTarget) {
-              this.hasShield = true;
-              this.shieldCharge = this.shieldChargeTarget;
-              sound.playPowerUp(false);
-              if (callbacks.onBanner) callbacks.onBanner('月光金环护盾已开启 · 可抵挡 1 次擦撞！');
-            }
-          }
+          this._chargeShieldFromFish(1, callbacks);
+          if (callbacks.onFishGain) callbacks.onFishGain(1);
+          if (callbacks.onEvent) callbacks.onEvent('any_fish', 1);
           if (callbacks.onScorePop) callbacks.onScorePop();
         }
       }
@@ -627,6 +788,17 @@ export class Flappy3DWorld {
           }
         }
       }
+    }
+  }
+
+  _chargeShieldFromFish(amount, callbacks) {
+    if (this.hasShield) return;
+    this.shieldCharge = Math.min(this.shieldChargeTarget, this.shieldCharge + amount);
+    if (this.shieldCharge >= this.shieldChargeTarget) {
+      this.hasShield = true;
+      this.shieldCharge = this.shieldChargeTarget;
+      sound.playPowerUp(false);
+      if (callbacks.onBanner) callbacks.onBanner('🌙 月光金环护盾已开启 · 可抵挡 1 次擦撞！');
     }
   }
 

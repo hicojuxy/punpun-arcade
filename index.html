@@ -11,19 +11,19 @@
   <meta property="og:description" content="真猫胖胖三维毛发模型 × 胖胖群岛海滨灯塔世界，支持四档电影级画质与手机/电脑即点即玩。" />
   <meta property="og:image" content="https://arcade.punpunmaau.com/assets/sticker.jpg" />
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=6" />
+  <link rel="stylesheet" href="./styles.css?v=8" />
   <link rel="modulepreload" href="./js/vendor/three.module.min.js" />
-  <link rel="modulepreload" href="./js/main.js?v=6" />
-  <link rel="modulepreload" href="./js/postfx.js?v=6" />
-  <link rel="modulepreload" href="./js/config.js?v=6" />
-  <link rel="modulepreload" href="./js/audio.js?v=6" />
-  <link rel="modulepreload" href="./js/islandArt.js?v=6" />
-  <link rel="modulepreload" href="./js/runner3d.js?v=6" />
-  <link rel="modulepreload" href="./js/flappy3d.js?v=6" />
-  <link rel="modulepreload" href="./js/realcat/actor.js?v=6" />
-  <link rel="modulepreload" href="./js/realcat/model.js?v=6" />
-  <link rel="modulepreload" href="./js/realcat/fleece.js?v=6" />
-  <link rel="modulepreload" href="./js/realcat/markings.js?v=6" />
+  <link rel="modulepreload" href="./js/main.js?v=8" />
+  <link rel="modulepreload" href="./js/postfx.js?v=8" />
+  <link rel="modulepreload" href="./js/config.js?v=8" />
+  <link rel="modulepreload" href="./js/audio.js?v=8" />
+  <link rel="modulepreload" href="./js/islandArt.js?v=8" />
+  <link rel="modulepreload" href="./js/runner3d.js?v=8" />
+  <link rel="modulepreload" href="./js/flappy3d.js?v=8" />
+  <link rel="modulepreload" href="./js/realcat/actor.js?v=8" />
+  <link rel="modulepreload" href="./js/realcat/model.js?v=8" />
+  <link rel="modulepreload" href="./js/realcat/fleece.js?v=8" />
+  <link rel="modulepreload" href="./js/realcat/markings.js?v=8" />
 </head>
 <body>
   <canvas id="view"></canvas>
@@ -36,8 +36,9 @@
     </div>
 
     <div class="right-tools">
-      <span class="pill dark-pill" title="本局收集小鱼干">鱼干 <b class="js-snacks">0</b></span>
+      <button type="button" class="pill dark-pill js-btn-wardrobe" title="海岛小鱼干金库（点击打开衣橱与委托）">🐟 金库 <b class="js-fish-bank">0</b></button>
       <span class="pill" title="当前模式最高分">最高 <b class="js-best">0</b></span>
+      <button type="button" class="tool-btn js-btn-wardrobe" title="海岛衣橱与悬赏委托">衣橱</button>
       <button type="button" class="tool-btn js-btn-quality" title="点击切换画面品质档位（流畅/标准/精细/极致）">画质：标准</button>
       <button type="button" class="tool-btn js-btn-medals" title="勋章与真猫档案">勋章</button>
       <button type="button" class="tool-btn js-btn-sound" title="声音开关">声音</button>
@@ -60,17 +61,22 @@
 
     <div class="poster-actions">
       <button id="startBtn" type="button" class="main-btn" disabled>正在梳理胖胖毛发…</button>
+      <button id="openWardrobeBtn" type="button" class="sub-btn js-btn-wardrobe">👒 海岛衣橱</button>
       <button id="petCatBtn" type="button" class="sub-btn">摸摸胖胖</button>
     </div>
 
-    <p class="keys-tip js-keys-tip">电脑：<kbd>A</kbd><kbd>D</kbd> 或 <kbd>←</kbd><kbd>→</kbd> 变道，<kbd>空格</kbd>/<kbd>W</kbd> 跳，<kbd>S</kbd>/<kbd>↓</kbd> 伏地钻过 · 手机：全屏上下左右滑动</p>
+    <!-- 海湾活跃悬赏委托迷你进度条（点击打开衣橱与委托详情） -->
+    <div id="posterQuestBar" class="poster-quest-card js-btn-wardrobe" role="button" tabindex="0" title="点击查看海湾悬赏委托与衣橱"></div>
+
+    <p class="keys-tip js-keys-tip">电脑：<kbd>A</kbd><kbd>D</kbd> 变道，<kbd>空格</kbd>/<kbd>W</kbd> 跳，<kbd>S</kbd>/<kbd>↓</kbd> 伏地，<kbd>E</kbd> 破障巨冲 · 手机：滑动操控</p>
   </section>
 
   <!-- ============ 游玩中极简 HUD ============ -->
   <div id="playHud" class="play-hud" hidden>
     <div id="liveScore" class="live-score js-score">0</div>
+    <div id="multBadge" class="mult-badge" hidden>💫 海风 x2</div>
 
-    <!-- 护盾与速度/磁力状态邮票卡 -->
+    <!-- 护盾与速度/磁力/主动破障巨冲状态邮票卡 -->
     <div class="status-card">
       <div class="st-row">
         <strong id="shieldTitle">冲浪板护盾</strong>
@@ -79,7 +85,8 @@
       <div class="bar-track">
         <div id="shieldFill" class="bar-fill" style="width: 0%"></div>
       </div>
-      <small id="speedReadout" class="speed-note">当前配速 1.00x</small>
+      <small id="speedReadout" class="speed-note">当前配速 1.00x · 本局 0 鱼</small>
+      <button id="feverDashBtn" type="button" class="fever-dash-btn" hidden>🌊 破障巨冲 <kbd>E</kbd></button>
     </div>
 
     <div id="toastBanner" class="toast-pill" hidden></div>
@@ -182,6 +189,27 @@
     </div>
   </div>
 
+  <!-- ============ 航空信封边框弹窗 5：海岛 3D 衣橱 & 海湾悬赏委托板 ============ -->
+  <div id="wardrobeModal" class="dialog-mask" hidden>
+    <div class="mail-dialog wide" role="dialog" aria-modal="true" aria-labelledby="wardrobeHeading">
+      <div class="dlg-head">
+        <h2 id="wardrobeHeading">👒 海岛衣橱与悬赏委托</h2>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="pill dark-pill" style="min-height:34px;padding:3px 12px">🐟 金库 <b class="js-fish-bank">0</b></span>
+          <button id="closeWardrobeBtn" type="button" class="sub-btn small">关闭</button>
+        </div>
+      </div>
+
+      <div class="dlg-scroll">
+        <h3 class="sec-title" style="margin-top:2px">真猫胖胖 3D 穿戴衣橱（双模式通用，点击即刻试穿解锁）</h3>
+        <div id="cosmeticGrid" class="cosmetic-grid"></div>
+
+        <h3 class="sec-title">📜 海湾活跃悬赏委托（完成后即刻发放小鱼干赏金并轮换新委托）</h3>
+        <div id="questModalList" class="quest-modal-list"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- ============ 航空信封边框弹窗 4：手机长按保存明信片高清预览 ============ -->
   <div id="postcardModal" class="dialog-mask" hidden>
     <div class="mail-dialog result-box" role="dialog" aria-modal="true">
@@ -206,6 +234,6 @@
       }
     }, true);
   </script>
-  <script type="module" src="./js/main.js?v=6"></script>
+  <script type="module" src="./js/main.js?v=8"></script>
 </body>
 </html>

@@ -1,23 +1,27 @@
 // 胖胖海滨跑酷 & 晴空飞跃 — 真猫胖胖多档加载调度、电影级后处理画质系统、移动端零崩溃守护与明信片导出总控
 
 import * as T from './vendor/three.module.min.js';
-import { MEDALS } from './config.js?v=6';
-import { sound } from './audio.js?v=6';
+import { COSMETICS, MEDALS, QUEST_POOL } from './config.js?v=8';
+import { sound } from './audio.js?v=8';
 import {
   IslandPostPipeline,
   QUALITY_ORDER,
   QUALITY_TIERS,
   detectOptimalQuality,
   isMobileDevice,
-} from './postfx.js?v=6';
-import { RealPunpunActor } from './realcat/actor.js?v=6';
-import { Runner3DWorld } from './runner3d.js?v=6';
-import { Flappy3DWorld } from './flappy3d.js?v=6';
+} from './postfx.js?v=8';
+import { RealPunpunActor } from './realcat/actor.js?v=8';
+import { Runner3DWorld } from './runner3d.js?v=8';
+import { Flappy3DWorld } from './flappy3d.js?v=8';
 
 const STORAGE = {
   BEST_FLAP: 'punpun_arcade_best_flap_v1',
   BEST_RUN: 'punpun_arcade_best_run_v1',
   QUALITY: 'punpun_arcade_quality_v1',
+  FISH_BANK: 'punpun_arcade_fish_bank_v1',
+  COSMETICS_UNLOCKED: 'punpun_arcade_cosmetics_v1',
+  COSMETIC_EQUIPPED: 'punpun_arcade_equipped_v1',
+  QUESTS_STATE: 'punpun_arcade_quests_v1',
 };
 
 function safeGet(key, fallback = '') {
@@ -85,6 +89,22 @@ class PunpunIslandArcade {
       flap: parseInt(safeGet(STORAGE.BEST_FLAP, '0'), 10) || 0,
       run: parseInt(safeGet(STORAGE.BEST_RUN, '0'), 10) || 0,
     };
+
+    // 海岛小鱼干金库（每位登岛玩家自动获赠一次 30 条欢迎小鱼干礼盒，开局即可在衣橱解锁 3D 海风草帽！）
+    this.fishBank = Math.max(0, parseInt(safeGet(STORAGE.FISH_BANK, '0'), 10) || 0);
+    if (!safeGet('punpun_arcade_welcome_gift_v1', '')) {
+      this.fishBank += 30;
+      safeSet(STORAGE.FISH_BANK, String(this.fishBank));
+      safeSet('punpun_arcade_welcome_gift_v1', '1');
+    }
+    this.unlockedCosmetics = this._loadUnlockedCosmetics();
+    this.equippedCosmetic = safeGet(STORAGE.COSMETIC_EQUIPPED, 'none') || 'none';
+    if (!this.unlockedCosmetics.has(this.equippedCosmetic)) {
+      this.equippedCosmetic = 'none';
+    }
+    this.actor.setCosmetic(this.equippedCosmetic);
+    this.activeQuests = this._loadActiveQuests();
+    this.lastTapAt = 0;
 
     const savedQ = safeGet(STORAGE.QUALITY, '');
     this.userPinnedQuality = Boolean(savedQ && QUALITY_TIERS[savedQ]);
@@ -278,10 +298,190 @@ class PunpunIslandArcade {
   }
 
   closeModals() {
-    ['pauseModal', 'medalsModal', 'resultModal', 'postcardModal'].forEach((id) => {
+    ['pauseModal', 'medalsModal', 'resultModal', 'postcardModal', 'wardrobeModal'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.hidden = true;
     });
+  }
+
+  _loadUnlockedCosmetics() {
+    try {
+      const arr = JSON.parse(safeGet(STORAGE.COSMETICS_UNLOCKED, '["none"]'));
+      if (Array.isArray(arr)) return new Set(['none', ...arr]);
+    } catch (_) {}
+    return new Set(['none']);
+  }
+
+  _saveCosmetics() {
+    safeSet(STORAGE.COSMETICS_UNLOCKED, JSON.stringify([...this.unlockedCosmetics]));
+    safeSet(STORAGE.COSMETIC_EQUIPPED, this.equippedCosmetic);
+  }
+
+  addFishToBank(amount) {
+    if (!amount || amount <= 0) return;
+    this.fishBank += amount;
+    safeSet(STORAGE.FISH_BANK, String(this.fishBank));
+  }
+
+  _loadActiveQuests() {
+    try {
+      const saved = JSON.parse(safeGet(STORAGE.QUESTS_STATE, 'null'));
+      if (Array.isArray(saved) && saved.length === 3 && saved.every((q) => QUEST_POOL.some((p) => p.id === q.id))) {
+        return saved;
+      }
+    } catch (_) {}
+    // 默认初始化 3 项兼顾跑酷与飞天的核心新玩法委托
+    const initial = ['run_bounce_2', 'run_smash_3', 'flap_ring_3'].map((id) => ({ id, progress: 0 }));
+    safeSet(STORAGE.QUESTS_STATE, JSON.stringify(initial));
+    return initial;
+  }
+
+  _saveQuests() {
+    safeSet(STORAGE.QUESTS_STATE, JSON.stringify(this.activeQuests));
+  }
+
+  recordQuestEvent(eventName, amount = 1) {
+    let changed = false;
+    for (let i = 0; i < this.activeQuests.length; i++) {
+      const slot = this.activeQuests[i];
+      const def = QUEST_POOL.find((q) => q.id === slot.id);
+      if (!def || def.event !== eventName) continue;
+      slot.progress = Math.min(def.target, (slot.progress || 0) + amount);
+      changed = true;
+
+      if (slot.progress >= def.target) {
+        this.addFishToBank(def.reward);
+        sound.playQuestDone();
+        this.showToast(`🎉 委托达成「${def.title}」· 赏金 +${def.reward} 鱼干！`);
+        // 自动轮换下一个未激活的悬赏委托
+        const activeIds = new Set(this.activeQuests.map((q) => q.id));
+        const candidates = QUEST_POOL.filter((q) => !activeIds.has(q.id));
+        const nextDef =
+          candidates.find((q) => q.mode === this.mode) ||
+          candidates[Math.floor(Math.random() * Math.max(1, candidates.length))] ||
+          def;
+        this.activeQuests[i] = { id: nextDef.id, progress: 0 };
+      }
+    }
+    if (changed) {
+      this._saveQuests();
+      this.renderPosterQuests();
+    }
+  }
+
+  renderPosterQuests() {
+    const box = document.getElementById('posterQuestBar');
+    if (!box) return;
+    // 优先展示与当前模式相关的 2 条委托，保持开屏海报清爽不拥挤
+    const sorted = [...this.activeQuests]
+      .map((s) => ({ slot: s, def: QUEST_POOL.find((q) => q.id === s.id) }))
+      .filter((x) => x.def)
+      .sort((a, b) => (a.def.mode === this.mode ? -1 : 1) - (b.def.mode === this.mode ? -1 : 1))
+      .slice(0, 2);
+
+    box.innerHTML = `
+      <div class="pq-head">
+        <span>📜 海湾悬赏委托（赢鱼干兑 3D 装扮）</span>
+        <span>查看全部 →</span>
+      </div>
+      ${sorted
+        .map(
+          ({ slot, def }) => `
+        <div class="pq-row">
+          <span>${def.icon} ${def.desc}</span>
+          <span class="pq-prog">${slot.progress}/${def.target} (+${def.reward}🐟)</span>
+        </div>
+      `
+        )
+        .join('')}
+    `;
+  }
+
+  openWardrobeModal() {
+    this.renderWardrobeModal();
+    document.getElementById('wardrobeModal').hidden = false;
+  }
+
+  renderWardrobeModal() {
+    document.querySelectorAll('.js-fish-bank').forEach((el) => (el.textContent = this.fishBank.toLocaleString()));
+
+    const grid = document.getElementById('cosmeticGrid');
+    if (grid) {
+      grid.innerHTML = COSMETICS.map((c) => {
+        const unlocked = this.unlockedCosmetics.has(c.id);
+        const equipped = this.equippedCosmetic === c.id;
+        const canAfford = this.fishBank >= c.cost;
+        let btnText = equipped ? '✓ 穿戴中' : '换上装扮';
+        let btnCls = equipped ? 'cos-act-btn active' : 'cos-act-btn';
+        if (!unlocked) {
+          btnText = canAfford ? `🐟 ${c.cost} 解锁穿戴` : `🔒 需 ${c.cost} 鱼干`;
+          btnCls = canAfford ? 'cos-act-btn buy' : 'cos-act-btn';
+        }
+        return `
+          <div class="cos-card${equipped ? ' is-equipped' : ''}${unlocked ? ' is-unlocked' : ''}">
+            <div>
+              <div class="cos-top">
+                <span class="cos-ico">${c.icon}</span>
+                <span class="cos-name">${c.name}</span>
+              </div>
+              <p class="cos-desc" style="margin-top:4px">${c.desc}</p>
+            </div>
+            <button type="button" class="${btnCls}" data-cos-id="${c.id}" ${!unlocked && !canAfford ? 'disabled' : ''}>
+              ${btnText}
+            </button>
+          </div>
+        `;
+      }).join('');
+
+      grid.querySelectorAll('[data-cos-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cid = btn.getAttribute('data-cos-id');
+          const item = COSMETICS.find((x) => x.id === cid);
+          if (!item) return;
+          if (!this.unlockedCosmetics.has(cid)) {
+            if (this.fishBank < item.cost) return;
+            this.fishBank -= item.cost;
+            safeSet(STORAGE.FISH_BANK, String(this.fishBank));
+            this.unlockedCosmetics.add(cid);
+            sound.playQuestDone();
+            this.showToast(`✨ 已解锁新装扮「${item.icon} ${item.name}」！`);
+          } else {
+            sound.playClick();
+          }
+          this.equippedCosmetic = cid;
+          this._saveCosmetics();
+          this.actor.setCosmetic(cid);
+          this.actor.triggerMeow(0.85);
+          sound.playRealMeow(0.7, 1.05);
+          this.renderWardrobeModal();
+          this.syncHUD();
+        });
+      });
+    }
+
+    const qList = document.getElementById('questModalList');
+    if (qList) {
+      qList.innerHTML = this.activeQuests
+        .map((slot) => {
+          const def = QUEST_POOL.find((q) => q.id === slot.id);
+          if (!def) return '';
+          const pct = Math.min(100, Math.round((slot.progress / def.target) * 100));
+          return `
+            <div class="qm-item">
+              <div class="qm-left">
+                <div class="qm-title">
+                  <span>${def.icon}</span>
+                  <strong>${def.title}</strong>
+                  <span style="font-size:12px;opacity:.75">· ${def.desc} (${slot.progress}/${def.target})</span>
+                </div>
+                <div class="qm-bar"><i style="width:${pct}%"></i></div>
+              </div>
+              <span class="qm-reward">+${def.reward} 🐟</span>
+            </div>
+          `;
+        })
+        .join('');
+    }
   }
 
   bindUI() {
@@ -331,6 +531,36 @@ class PunpunIslandArcade {
 
     document.getElementById('resumeBtn').addEventListener('click', () => this.togglePause());
     document.getElementById('restartFromPauseBtn').addEventListener('click', () => this.restartCurrent(true));
+
+    document.querySelectorAll('.js-btn-wardrobe').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playClick();
+        if (this.activeWorld.state === 'playing') {
+          this.activeWorld.state = 'paused';
+        }
+        this.openWardrobeModal();
+        this.syncHUD();
+      });
+    });
+
+    document.getElementById('closeWardrobeBtn').addEventListener('click', () => {
+      sound.playClick();
+      document.getElementById('wardrobeModal').hidden = true;
+      if (this.activeWorld.state === 'paused') {
+        document.getElementById('pauseModal').hidden = false;
+      }
+    });
+
+    const feverDashBtn = document.getElementById('feverDashBtn');
+    if (feverDashBtn) {
+      feverDashBtn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        if (this.mode === 'run') {
+          this.runWorld.activateFeverDash({ onBanner: (txt) => this.showToast(txt) });
+          this.syncHUD();
+        }
+      });
+    }
 
     document.querySelectorAll('.js-btn-medals').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -411,10 +641,23 @@ class PunpunIslandArcade {
       if (w.state !== 'playing') return;
 
       if (this.mode === 'flap') {
+        this.swipeActive = true;
+        this.swipedOnce = false;
+        this.swipeOrigin = { x: e.clientX, y: e.clientY };
         this.flapWorld.flap();
         this.syncHUD();
         return;
       }
+
+      // 跑酷模式支持双击画面直接释放「海浪破障巨冲」！
+      const nowMs = performance.now();
+      if (nowMs - this.lastTapAt < 270 && this.runWorld.hasHoverboard) {
+        this.runWorld.activateFeverDash({ onBanner: (txt) => this.showToast(txt) });
+        this.lastTapAt = 0;
+        this.syncHUD();
+        return;
+      }
+      this.lastTapAt = nowMs;
 
       this.swipeActive = true;
       this.swipedOnce = false;
@@ -425,9 +668,17 @@ class PunpunIslandArcade {
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
-      if (this.mode !== 'run' || !this.swipeActive) return;
+      if (!this.swipeActive) return;
       const dx = e.clientX - this.swipeOrigin.x;
       const dy = e.clientY - this.swipeOrigin.y;
+      if (this.mode === 'flap') {
+        if (!this.swipedOnce && dy > 28 && Math.abs(dy) > Math.abs(dx)) {
+          this.flapWorld.dive();
+          this.swipedOnce = true;
+          this.syncHUD();
+        }
+        return;
+      }
       const threshold = 18;
       if (Math.abs(dx) < threshold && Math.abs(dy) < threshold) return;
 
@@ -479,6 +730,11 @@ class PunpunIslandArcade {
         return;
       }
 
+      if (!document.getElementById('wardrobeModal').hidden) {
+        if (e.code === 'Escape') document.getElementById('wardrobeModal').hidden = true;
+        return;
+      }
+
       if (e.code === 'KeyP' || e.code === 'Escape') {
         if (this.activeWorld.state === 'playing' || this.activeWorld.state === 'paused') {
           this.togglePause();
@@ -491,6 +747,10 @@ class PunpunIslandArcade {
           e.preventDefault();
           this.flapWorld.flap();
           this.syncHUD();
+        } else if (['ArrowDown', 'KeyS'].includes(e.code)) {
+          e.preventDefault();
+          this.flapWorld.dive();
+          this.syncHUD();
         }
       } else {
         if (this.runWorld.state === 'ready' && ['Space', 'Enter', 'ArrowUp', 'KeyW'].includes(e.code)) {
@@ -498,7 +758,11 @@ class PunpunIslandArcade {
           this.startPlay();
           return;
         }
-        if (['ArrowLeft', 'KeyA'].includes(e.code)) {
+        if (['KeyE', 'ShiftLeft', 'ShiftRight'].includes(e.code)) {
+          e.preventDefault();
+          this.runWorld.activateFeverDash({ onBanner: (txt) => this.showToast(txt) });
+          this.syncHUD();
+        } else if (['ArrowLeft', 'KeyA'].includes(e.code)) {
           e.preventDefault();
           this.runWorld.moveLane(-1);
           this.syncHUD();
@@ -532,8 +796,8 @@ class PunpunIslandArcade {
 
     document.querySelector('.js-poster-title').textContent = isRun ? '胖胖跑酷' : '飞天大胖胖';
     document.querySelector('.js-poster-desc').textContent = isRun
-      ? '沿着灯塔海湾的木栈铁道慢跑出发，随着分数越来越快；跳过港口货箱、伏地钻过彩旗木门，顺着斜坡跑上叮叮车顶吃小鱼干。'
-      : '戴上小巧黄铜竹蜻蜓飞越灯塔群岛海湾，穿过红白海港航标柱，吃满小鱼干点亮月光护盾。';
+      ? '慢跑出发随分提速！踩海滩太阳伞直冲云端吃大锦鲤、顺斜坡登顶叮叮车，集满冲浪板按 E 开启「破障巨冲」撞飞一切路障！'
+      : '佩戴黄铜竹蜻蜓飞越灯塔群岛！钻过金色海风环叠升 x4 暴击倍率，乘七彩海泡泡暖洋流升空，解锁 6 款真猫 3D 装扮。';
 
     const startBtn = document.getElementById('startBtn');
     if (this.actor.ready) {
@@ -541,12 +805,13 @@ class PunpunIslandArcade {
     }
 
     document.querySelector('.js-keys-tip').innerHTML = isRun
-      ? '电脑：<kbd>A</kbd><kbd>D</kbd> 或 <kbd>←</kbd><kbd>→</kbd> 变道，<kbd>空格</kbd>/<kbd>W</kbd> 跳，<kbd>S</kbd>/<kbd>↓</kbd> 伏地钻过 · 手机：全屏上下左右滑动'
-      : '电脑：点击画面或按 <kbd>空格</kbd> / <kbd>W</kbd> / <kbd>↑</kbd> 扑腾升空 · 手机：轻点屏幕任意位置起飞';
+      ? '电脑：<kbd>A</kbd><kbd>D</kbd> 变道，<kbd>空格</kbd>/<kbd>W</kbd> 跳，<kbd>S</kbd>/<kbd>↓</kbd> 伏地，<kbd>E</kbd> 破障巨冲 · 手机：滑动与点按大招'
+      : '电脑：<kbd>空格</kbd>/<kbd>W</kbd>/<kbd>↑</kbd> 升空，<kbd>S</kbd>/<kbd>↓</kbd> 收腹速降钻风环 · 手机：点击升空、下滑速降';
 
-    document.getElementById('shieldTitle').textContent = isRun ? '冲浪板护盾' : '月光环护盾';
+    document.getElementById('shieldTitle').textContent = isRun ? '冲浪板 / 巨冲' : '月光环护盾';
     this.syncSoundLabel();
     this.syncQualityUI();
+    this.renderPosterQuests();
   }
 
   syncHUD() {
@@ -572,26 +837,49 @@ class PunpunIslandArcade {
     document.querySelectorAll('.js-best').forEach((el) =>
       (el.textContent = this.bestScores[this.mode].toLocaleString())
     );
-    document.querySelectorAll('.js-snacks').forEach((el) => (el.textContent = String(w.snacksTotal || 0)));
-
-    const hasShield = isRun ? w.hasHoverboard : w.hasShield;
-    const cur = isRun ? w.boardCharge : w.shieldCharge;
-    const max = isRun ? w.boardChargeTarget : w.shieldChargeTarget;
-    const pct = hasShield ? 100 : Math.min(100, Math.round((cur / max) * 100));
+    document.querySelectorAll('.js-fish-bank').forEach((el) => (el.textContent = this.fishBank.toLocaleString()));
 
     const fill = document.getElementById('shieldFill');
-    fill.style.width = `${pct}%`;
-    fill.classList.toggle('ready', hasShield);
-    document.getElementById('shieldCount').textContent = hasShield ? '已就绪' : `${cur} / ${max}`;
+    const feverBtn = document.getElementById('feverDashBtn');
+    const multBadge = document.getElementById('multBadge');
+
+    if (isRun && this.runWorld.feverTimer > 0) {
+      const fpct = Math.round((this.runWorld.feverTimer / this.runWorld.feverDuration) * 100);
+      fill.style.width = `${fpct}%`;
+      fill.classList.remove('ready');
+      fill.classList.add('fever');
+      document.getElementById('shieldCount').textContent = `巨冲 ${this.runWorld.feverTimer.toFixed(1)}s`;
+      if (feverBtn) feverBtn.hidden = true;
+    } else {
+      fill.classList.remove('fever');
+      const hasShield = isRun ? w.hasHoverboard : w.hasShield;
+      const cur = isRun ? w.boardCharge : w.shieldCharge;
+      const max = isRun ? w.boardChargeTarget : w.shieldChargeTarget;
+      const pct = hasShield ? 100 : Math.min(100, Math.round((cur / max) * 100));
+
+      fill.style.width = `${pct}%`;
+      fill.classList.toggle('ready', hasShield);
+      document.getElementById('shieldCount').textContent = hasShield ? '已就绪' : `${cur} / ${max}`;
+      if (feverBtn) feverBtn.hidden = !(isRun && active && hasShield);
+    }
+
+    if (multBadge) {
+      const showMult = !isRun && active && this.flapWorld.ringMultiplier > 1;
+      multBadge.hidden = !showMult;
+      if (showMult) {
+        multBadge.textContent = `💫 海风风环倍率 x${this.flapWorld.ringMultiplier}`;
+      }
+    }
 
     const speedNote = document.getElementById('speedReadout');
     if (isRun) {
       const mult = (this.runWorld.speed / 10.5).toFixed(2);
-      const magTxt = this.runWorld.magnetTimer > 0 ? ` · 磁力 ${this.runWorld.magnetTimer.toFixed(1)}s` : '';
-      speedNote.textContent = `当前配速 ${mult}x${magTxt}`;
+      const magTxt = this.runWorld.magnetTimer > 0 ? ` · 磁力${this.runWorld.magnetTimer.toFixed(0)}s` : '';
+      speedNote.textContent = `配速 ${mult}x${magTxt} · 本局 ${w.snacksTotal || 0}🐟`;
     } else {
-      const mult = ((3.9 + w.score * 0.035) / 3.9).toFixed(2);
-      speedNote.textContent = `巡航风速 ${Math.min(1.62, Number(mult)).toFixed(2)}x`;
+      const mult = Math.min(1.62, (3.9 + w.score * 0.03) / 3.9).toFixed(2);
+      const magTxt = this.flapWorld.magnetTimer > 0 ? ` · 海星磁力${this.flapWorld.magnetTimer.toFixed(0)}s` : '';
+      speedNote.textContent = `风速 ${mult}x${magTxt} · 本局 ${w.snacksTotal || 0}🐟`;
     }
   }
 
@@ -711,6 +999,8 @@ class PunpunIslandArcade {
       onCrash: () => this.onCrash(),
       onScorePop: () => this.popScore(),
       onBanner: (txt) => this.showToast(txt),
+      onFishGain: (n) => this.addFishToBank(n),
+      onEvent: (ev, n) => this.recordQuestEvent(ev, n),
     });
 
     if (w.score !== prevScore || w.state === 'playing') {
@@ -768,10 +1058,12 @@ class PunpunIslandArcade {
     g.font = '900 72px ui-monospace, monospace';
     g.fillText(score.toLocaleString(), 360, 168);
 
+    const cosItem = COSMETICS.find((c) => c.id === this.equippedCosmetic) || COSMETICS[0];
     g.font = '700 17px "PingFang SC", "Microsoft YaHei", sans-serif';
-    g.fillText(`评定邮戳：${earned ? `${earned.icon} ${earned.title}` : '🐾 海风热身小橘猫'}`, 362, 220);
-    g.fillText(`历史最高：${best.toLocaleString()} 分`, 362, 256);
-    g.fillText(`收集小鱼干：${w.snacksTotal} 条`, 362, 292);
+    g.fillText(`评定邮戳：${earned ? `${earned.icon} ${earned.title}` : '🐾 海风热身小橘猫'}`, 362, 214);
+    g.fillText(`历史最高：${best.toLocaleString()} 分`, 362, 248);
+    g.fillText(`本局鱼干：${w.snacksTotal} 条（金库 ${this.fishBank} 条）`, 362, 282);
+    g.fillText(`出战穿搭：${cosItem.icon} ${cosItem.name}`, 362, 316);
 
     g.fillStyle = '#1F3346';
     g.beginPath();

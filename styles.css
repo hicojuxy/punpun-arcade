@@ -315,8 +315,211 @@ kbd {
   background: rgba(255, 253, 246, 0.94);
   border-radius: 18px;
   padding: 10px 16px;
-  min-width: 178px;
+  min-width: 196px;
   box-shadow: 0 4px 0 rgba(31, 51, 70, 0.25);
+  pointer-events: auto;
+}
+
+.mult-badge {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 122px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(135deg, #ff9f1c, #ffd54f);
+  color: var(--ink);
+  padding: 4px 15px;
+  border-radius: 999px;
+  font-size: 14px;
+  box-shadow: 0 3px 0 var(--ink);
+  white-space: nowrap;
+}
+
+.fever-dash-btn {
+  margin-top: 7px;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 12px;
+  font-size: 13.5px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #0096c7, #2ec4b6);
+  color: #fff;
+  box-shadow: 0 3px 0 var(--ink);
+  animation: feverPulse 1.1s ease-in-out infinite;
+}
+
+.fever-dash-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #0077b6, #20a498);
+}
+
+@keyframes feverPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
+
+.bar-fill.fever {
+  background: linear-gradient(90deg, #00b4d8, #72efdd);
+}
+
+/* 开屏悬赏委托迷你透明卡 */
+.poster-quest-card {
+  background: rgba(31, 51, 70, 0.78);
+  backdrop-filter: blur(4px);
+  border-radius: 14px;
+  padding: 9px 14px;
+  max-width: min(440px, 92vw);
+  text-shadow: none;
+  cursor: pointer;
+  display: grid;
+  gap: 5px;
+  box-shadow: 0 4px 14px rgba(15, 27, 45, 0.25);
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.poster-quest-card:hover {
+  background: rgba(31, 51, 70, 0.88);
+  transform: translateY(-1px);
+}
+
+.pq-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--honey);
+}
+
+.pq-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: #fffdf6;
+}
+
+.pq-prog {
+  font-size: 11.5px;
+  color: #9ef6ff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 海岛衣橱 6 宫格与悬赏委托列表 */
+.cosmetic-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 9px;
+  margin-bottom: 10px;
+}
+
+.cos-card {
+  background: #f8f4ea;
+  border: 2px solid rgba(31, 51, 70, 0.16);
+  border-radius: 12px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cos-card.is-equipped {
+  background: #fff8e1;
+  border-color: var(--red);
+  box-shadow: 0 3px 0 rgba(220, 63, 34, 0.25);
+}
+
+.cos-card.is-unlocked:not(.is-equipped) {
+  background: #fffdf8;
+  border-color: rgba(31, 51, 70, 0.35);
+}
+
+.cos-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.cos-ico {
+  font-size: 24px;
+}
+
+.cos-name {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.cos-desc {
+  font-size: 11.5px !important;
+  line-height: 1.4;
+}
+
+.cos-act-btn {
+  min-height: 32px;
+  padding: 3px 10px;
+  font-size: 12.5px;
+  width: 100%;
+}
+
+.cos-act-btn.buy {
+  background: var(--honey);
+  color: var(--ink);
+}
+
+.cos-act-btn.active {
+  background: var(--ink);
+  color: #fff;
+}
+
+.quest-modal-list {
+  display: grid;
+  gap: 8px;
+}
+
+.qm-item {
+  background: #f6efe0;
+  border-radius: 11px;
+  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.qm-left {
+  flex: 1;
+  min-width: 0;
+}
+
+.qm-title {
+  font-size: 13.5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.qm-bar {
+  margin-top: 4px;
+  height: 6px;
+  background: rgba(31, 51, 70, 0.14);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.qm-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+  border-radius: 999px;
+}
+
+.qm-reward {
+  background: var(--ink);
+  color: var(--honey);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .st-row {
@@ -780,9 +983,24 @@ kbd {
   }
 
   .toast-pill {
-    top: calc(env(safe-area-inset-top, 0px) + 140px);
-    font-size: 13px;
-    padding: 6px 15px;
+    top: calc(env(safe-area-inset-top, 0px) + 162px);
+    font-size: 12.5px;
+    padding: 5px 14px;
+  }
+
+  .mult-badge {
+    top: calc(env(safe-area-inset-top, 0px) + 132px);
+    font-size: 12.5px;
+    padding: 3px 12px;
+  }
+
+  .poster-quest-card {
+    padding: 7px 11px;
+    width: 100%;
+  }
+
+  .cosmetic-grid {
+    grid-template-columns: 1fr 1fr;
   }
 
   .touch-dpad {

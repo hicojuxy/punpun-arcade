@@ -82,9 +82,9 @@ export function fleece(mesh,head=false,driver=null){
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.333,.204,.12),.982*fade);
  `:''}
  ${skull?`
- // Keep the white underside in the same soft shade as the ruff below it.
- float underJaw=smoothstep(.435,.649,-p.y+.081*abs(p.x)+.023*clump);
- diffuseColor.rgb*=1.-.239*underJaw;
+ // 柔和提亮下颌与白围脖的柔和阴影（从 -0.239 调轻至 -0.105，告别下巴发灰发黑）
+ float underJaw=smoothstep(.455,.665,-p.y+.081*abs(p.x)+.023*clump);
+ diffuseColor.rgb*=1.-.105*underJaw;
  float u=(abs(p.x)-.295)/.126;
  float v=(p.y+.002-.043*u+.001*(1.-u*u))/.08;
  float region=1.-smoothstep(1.11,1.67,length(vec2(u,v)));
@@ -204,7 +204,14 @@ export function groomSurfaces(root,inspect=false,opts={}){
  const driver=root.getObjectByName('Eyelids_L');
  root.traverse(o=>{
   if(!o.isMesh)return;
-  if(o.name.startsWith('EarFluff'))o.visible=false;
+  if(o.name.startsWith('EarFluff')){
+   o.visible=true;
+   o.material=o.material.clone();
+   o.material.transparent=true;
+   o.material.opacity=.38;
+   o.material.depthWrite=false;
+   return;
+  }
   if(o.userData.fur||o.name.startsWith('Fur_')){
    // The tapered guard hairs carry normals from the skin on both sides.
    const mat=o.material.clone();
@@ -214,9 +221,9 @@ export function groomSurfaces(root,inspect=false,opts={}){
   }
   if(o.name==='Iris'||o.name==='Pupil'){
    o.material=o.material.clone();
-   o.material.roughness=o.name==='Iris'?.52:.271;
+   o.material.roughness=o.name==='Iris'?.22:.08;
   }
-  if(o.name==='Body'||o.name==='Tail'||o.userData.continuous)fleece(o,false);
+  if(o.name==='Body'||o.name==='Tail'||o.name==='NeckRuff'||o.userData.continuous)fleece(o,false);
   if(o.name==='Skull'||o.name.startsWith('Eyelids_')||o.name.startsWith('Pinna_'))fleece(o,true,driver);
  });
 }

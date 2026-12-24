@@ -1,4 +1,4 @@
-import {scan} from './markings.js?v=6';
+import {scan} from './markings.js?v=8';
 import * as T from '../vendor/three.module.min.js';
 
 const V=T.Vector3, pi=Math.PI, {sin,cos,abs,pow,max,min}=Math;
@@ -9,7 +9,7 @@ const ramp=(x,a,b)=>T.MathUtils.smoothstep(x,a,b);
 // centre distance .59, nose offset .29. Measured relief is blended around the eyelids and applied to the cheeks.
 const gauss=(x,y,w,h)=>Math.exp(-((x/w)**2+(y/h)**2));
 const milk=()=>new T.Color(0xfff9ef);
-const gold=()=>new T.Color(0xa3866e);
+const gold=()=>new T.Color(0xba8d66);
 const ridge=(x,w)=>Math.exp(-(x*x)/(w*w));
 const amber=new T.Color(0x512d1b);
 // Sections through the occiput, temples, cheekbone, jowl and lower jaw.
@@ -196,13 +196,18 @@ function coatColor(x,y,z){
  const flank=ramp(v+.068*cos(z*4.87-x*1.6)+.044*x+grain-.084*gauss(z+1.143,abs(x)-.673,.617,.297),-.01,.19);
  const saddle=flank*(1-ramp(z+.105*sin(x*2.86)+grain,-.129,.032));
  const shoulder=1-ramp(Math.hypot((z-.387+.143*x+grain)/.274,(x-.115)/.691)+.873*(1-ramp(v,-.187,.228)),.902,1.213);
+ // 后颈背脊暖橘色从肩胛平滑延伸至头骨底座，彻底消除跑酷正背面后颈白环；前胸与两侧保持蓬松雪白大围脖
+ const dorsalNeck=ramp(y,1.18,1.46)*(1-ramp(abs(x),.28,.56))*ramp(z,.28,.72)*(1-ramp(z,1.24,1.48));
  const band=cos(26*z-3.2*cos(y*4.16+x)+x*6+grain*2.86);
- const g=gold().multiplyScalar(1+.025*band+.037*cos(31*x-14*y+.9*sin(12*z))-.056*ramp(-band,.42,1));
- const c=milk().lerp(g,max(saddle,shoulder)*(1-ramp(z,.665,.79)));
- const neck=ramp(z,.46,1.32)*ramp(y,.868,1.51);
+ const g=gold().multiplyScalar(1+.028*band+.037*cos(31*x-14*y+.9*sin(12*z))-.052*ramp(-band,.42,1));
+ const orangeMask=max(max(saddle,shoulder)*(1-ramp(z,.68,.88)),dorsalNeck*.96);
+ const c=milk().lerp(g,orangeMask);
+ const neck=ramp(z,.46,1.32)*ramp(y,.868,1.51)*(1-.75*dorsalNeck);
+ // 用温暖奶油杏色微阴影替代原本的 -0.34 死灰乘子，让胖胖胸前白围脖干净蓬松
+ c.lerp(new T.Color(0xf3e4cd),.16*neck);
  const foot=1-ramp(y,.02,.37);
  const inner=(1-ramp(abs(x),.06,.47))*(1-ramp(y,.67,1.05));
- return c.multiplyScalar((1-.34*neck-.26*foot-.455*inner)*(.987+.023*sin(y*26+.39*sin(x*6)+z*5)));
+ return c.multiplyScalar((1-.045*neck-.22*foot-.36*inner)*(.989+.023*sin(y*26+.39*sin(x*6)+z*5)));
 }
 
 function localRandom(){
@@ -295,15 +300,16 @@ function ear(parent,s){
   const band=.5+.5*sin(y*119-12*u+.65*sin(6*u));
   return gold().lerp(milk(),.18*edge).lerp(pink,inner).multiplyScalar(.81+.22*ramp(y,.11,.37)+.135*inner*band);
  };
- // Roll both edges forward, recess the concha and project a small antihelix.
- const shell=coat(joint,[0,0,0],[1,.357,1],paint,5480,.027,p=>{
+ // Roll both edges forward, recess the concha, and flare the ear base smoothly into the skull temples.
+ const shell=coat(joint,[0,0,0],[1,.357,1],paint,5480,.029,p=>{
   const y=p.y+.174, r=Math.sqrt(max(.00001,1-(p.y/.357)**2)), u=p.x/r;
-  p.x=centre(y)+width(y)*u;
-  p.z=p.z*(.179-.147*y)-.119*y;
+  const baseFlare=1+.21*(1-ramp(y,-.01,.145));
+  p.x=centre(y)+width(y)*u*baseFlare;
+  p.z=p.z*(.179-.147*y)*baseFlare-.119*y;
   if(p.z>-.119*y){
    p.z+=r*(.051*ridge(abs(u)-.784,.146)-.169*gauss(u+.034,y-.237,.611,.213)+.033*gauss(u-.22,y-.162-.058*u,.48,.046));
   }
-  p.y=y;
+  p.y=y-.018*(1-ramp(y,0,.12));
  },70,46);
  shell.name=s<0?'Pinna_L':'Pinna_R';shell.scale.x=s;
  const rnd=localRandom();if(s<0)rnd();
@@ -350,30 +356,33 @@ function optics(head,s){
  globe.name='Sclera';
  const iris=patch(eye,156,43,(a,v)=>{
   const rad=.139*v,ca=cos(a),sa=sin(a);
-  const fibers=.114*sin(74*a+v*2.6)+.124*cos(a*47+.8*sin(17*a))+.092*sin(103*a+v*8);
-  const c=new T.Color(0x291e16).lerp(new T.Color(0x78643b),.51-.23*sa+.11*cos(7*a));
-  c.lerp(new T.Color(0x342115),ramp(v,.735,.943));
-  c.multiplyScalar((.92+fibers)*(.557-.291*sa)*(1-.33*ridge(v-.52,.066)));
-  const reflected=gauss(ca*rad+.04,sa*rad-.021,.078,.031);
-  c.lerp(new T.Color(0x4c5c70),.192*reflected);
-  return [[ca*rad,sa*rad,Math.sqrt(r*r-rad*rad)+.0009],irisPigment(s,ca*rad,sa*rad,c,false)];
- },new T.MeshStandardMaterial({vertexColors:true,roughness:.402}));
+  const fibers=.12*sin(74*a+v*2.6)+.13*cos(a*47+.8*sin(17*a))+.09*sin(103*a+v*8);
+  // 浓郁温暖的琥珀铜绿虹膜：上缘眼睑深邃阴影，中下部晶状体聚焦透亮蜜金琥珀焦散月牙 (Caustic Crescent)
+  const c=new T.Color(0x28170a).lerp(new T.Color(0xb88435),.64-.26*sa+.1*cos(7*a));
+  c.lerp(new T.Color(0x1f1108),ramp(v,.76,.96));
+  c.multiplyScalar((.95+fibers)*(.74-.3*sa)*(1-.24*ridge(v-.52,.066)));
+  const caustic=gauss(ca*rad-.016*s,sa*rad+.052,.08,.042)*(1-ramp(v,.82,.98));
+  c.lerp(new T.Color(0xffcf68),.66*caustic);
+  const [sr,sg,sb]=scan(s*.295+ca*rad*.943-.007*s,sa*rad-.004);
+  const scanTint=new T.Color().setRGB(sr*.75,sg*.72,sb*.62,T.SRGBColorSpace);
+  c.lerp(scanTint,.14);
+  return [[ca*rad,sa*rad,Math.sqrt(r*r-rad*rad)+.0009],c];
+ },new T.MeshStandardMaterial({vertexColors:true,roughness:.18}));
  iris.name='Iris';
  const pupil=patch(eye,108,29,(a,v)=>{
-  const x=.061*v*cos(a),y=.069*v*sin(a);
-  const c=new T.Color(0x090808).lerp(new T.Color(0x334359),.074*ramp(y,-.025,.063)+.23*gauss(x+.003,y+.01,.061,.023));
-  const window=gauss(x+.033,y-.023,.036,.018)*(.41+.26*sin(251*x))+gauss(x-.027,y+.021,.044,.012)*.266;
-  c.lerp(new T.Color(0x3b3c42),window*.063);
-  const re=gauss(x+.006,y+.006,.051,.014)*(.5+.22*sin(219*x+29*y)+.26*sin(63*x-211*y));
-  c.lerp(new T.Color(0x394856),.377*re);
-  return [[x,y,Math.sqrt(r*r-x*x-y*y)+.00165],irisPigment(s,x,y,c,true)];
- },new T.MeshStandardMaterial({vertexColors:true,roughness:.155}));
+  const x=.059*v*cos(a),y=.069*v*sin(a);
+  // 纯粹深邃的曜石黑瞳孔（零灰白雾混色），呈现真猫玻璃体清澈深邃对比度
+  const c=new T.Color(0x030202).lerp(new T.Color(0x1a120b),.08*gauss(x-.01,y+.022,.048,.025));
+  return [[x,y,Math.sqrt(r*r-x*x-y*y)+.00165],c];
+ },new T.MeshStandardMaterial({vertexColors:true,roughness:.05}));
  pupil.name='Pupil';
- // A dim reflected window and pinprick sparkle, both inside the lid sweep.
- for(const [x,y,w,h,color] of [[-.043,.021,.0031,.0052,0x4a5d6e],[-.049,.026,.0034,.0032,0xe8f2ff],[-.033,.025,.0025,.0048,0x647582],[-.057,.008,.0031,.0024,0x454f5e],[.032,-.024,.0022,.002,0x9fb4c8]]){
-  const spot=oval(eye,color,x,y,Math.sqrt(r*r-x*x-y*y)+.0023,w,h,.0011);
+ // 高对比纯白晶莹双星眼神光（不受环境漫反射灰雾影响的 MeshBasicMaterial，赋予眼睛水汪汪的鲜活灵气）
+ for(const [x,y,w,h,color] of [[-.044,.027,.0145,.0165,0xffffff],[-.027,.034,.0068,.0062,0xeaf5ff],[.034,-.027,.0056,.0048,0xfff2d6]]){
+  const spotMat=new T.MeshBasicMaterial({color});
+  const spot=put(eye,new T.Mesh(new T.SphereGeometry(1,16,12),spotMat),x,y,Math.sqrt(r*r-x*x-y*y)+.0026);
+  spot.scale.set(w,h,.0012);
   spot.quaternion.setFromUnitVectors(new V(0,0,1),spot.position.clone().normalize());
-  spot.material.emissive.setHex(color===0xe8f2ff?0x7d92a8:0x1b2630);spot.name='Catchlight';
+  spot.name='Catchlight';
  }
  const steps=108,depth=18;
  const lid=patch(head,steps,depth,(a,v)=>[[cos(a)*v,sin(a)*v,0],amber],
@@ -542,7 +551,8 @@ async function makeBody(root,cfg,base){
   // Rotate the forearm from vertical to horizontal around the carpus.
   // Compressing the whole leg with the chest produces a razor-thin wrist.
   const carpus=.801-.21*(y-.477);
-  const fore=ramp(z,.27,.499)*(1-ramp(z,1.074,1.319))*(1-ramp(abs(abs(x)-.348),.16,.276));
+  // 拓宽前胸腹折叠蒙皮权重过渡带，消除空中滑翔或半蹲时侧面胸腹白色网格自交折痕
+  const fore=ramp(z,.12,.58)*(1-ramp(z,1.074,1.335))*(1-ramp(abs(abs(x)-.348),.18,.32));
   const flex=fore*ramp(y,.105,.328)*(1-ramp(y,.626,.931));
   const pads=1-ramp(y,.206,.578);
   const ribFloor=.012+.866*max(0,y-.642);
@@ -550,7 +560,7 @@ async function makeBody(root,cfg,base){
   // Keep the hock above the paw during compression. Reversing the order
   // of these rings leaves the underside facing out around the folded thigh.
   const hock=.008+.198*y+.668*join(0,y-.826,.155);
-  const contactHeight=hock+(planted-hock)*ramp(z,.268,.517);
+  const contactHeight=hock+(planted-hock)*ramp(z,.14,.56);
   const low=contactHeight+flex*(.151+(z-carpus)*.839-contactHeight);
   const advance=((1.033+.108*Math.sign(x))*front+.396*rump)*(1-ramp(y,.211,1.073));
   const slide=advance+flex*(1.828+.108*Math.sign(x)-(y-.269)*1.31+.095*ridge(y-.326,.153)*(1-ramp(z,.677,.823))-z-advance);
@@ -661,7 +671,11 @@ function makeTail(root,tailFurCount=4900){
  for(let i=0;i<=N;i++)for(let j=0;j<S;j++){
   const a=i*S+j,b=i*S+(j+1)%S;
   if(i<N)ids.push(a,b,a+S,b,b+S,a+S);
-  colors.push(...new T.Color(0xa98467).multiplyScalar(1+.283*sin(i*.59+.53*sin(j*.43))).lerp(milk(),ramp(i,57,68)*.032).toArray());
+  const ringBand=.5+.5*sin(i*.62+.45*sin(j*.43));
+  const tailCol=gold().multiplyScalar(.94+.22*ringBand)
+   .lerp(amber,.25*(1-ringBand)*ramp(i,6,56))
+   .lerp(milk(),ramp(i,54,68)*.52);
+  colors.push(...tailCol.toArray());
  }
  geo.setAttribute('position',new T.BufferAttribute(pts,3));geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.setIndex(ids);
  const tail=put(root,new T.Mesh(geo,furMat));tail.userData.painted=true;tail.name="Tail";
@@ -671,7 +685,7 @@ function makeTail(root,tailFurCount=4900){
  for(let i=0;i<n;i++){
   const k=Math.floor(rnd()*N*S);
   anchors.push(k);
-  const c=new T.Color().fromBufferAttribute(geo.attributes.color,k).multiplyScalar(.81+rnd()*.37);
+  const c=new T.Color().fromBufferAttribute(geo.attributes.color,k).multiplyScalar(.84+rnd()*.32);
   for(let j=0;j<3;j++)tones.push(...c.toArray());
  }
  hair.setAttribute('position',new T.BufferAttribute(filaments,3));
@@ -681,14 +695,15 @@ function makeTail(root,tailFurCount=4900){
  const axis=new V(1,0,0),normal=new V(),side=new V(),vertex=new V();
  const control=Array.from({length:7},()=>new V()),path=new T.CatmullRomCurve3(control);
  return (t,sit,nap,rush)=>{
-  const curl=sin(t*1.47)*(.086+.159*rush),rise=(1-sit)*(1-nap);
-  control[0].set(.02,.615+.68*rise,-1.622);
-  control[1].set(.448,.227+rise*.908,-1.819);
-  control[2].set(.841-.412*rise,.161+rise*1.228,-1.582-.519*rise);
-  control[3].set(1.152-.707*rise,.188+rise*1.59,-1.158-.998*rise);
-  control[4].set(1.206-.817*rise+curl*.21,.171+1.87*rise,-.549-1.601*rise);
-  control[5].set(1.111-1.091*rise+curl*.43,.267+rise*1.937,.035-2.354*rise);
-  control[6].set(1.025-1.01*rise+curl*.49,.466+.021*sin(t*2.7)+rise*1.304,-.491-1.773*rise+curl*.5);
+  const curl=sin(t*(1.55+rush*1.6))*(.086+.155*rush),rise=(1-sit)*(1-nap),restSide=1-rise;
+  // 站立与奔跑 (rise -> 1) 时 x 严格归中并从脊柱优雅昂起轻摆；趴卧休息 (restSide -> 1) 时自然盘绕身侧
+  control[0].set(.018*restSide,.615+.68*rise,-1.622);
+  control[1].set(.448*restSide+curl*.04*rise,.227+rise*1.02,-1.819-.08*rise);
+  control[2].set(.841*restSide+curl*.11*rise,.161+rise*1.34,-1.582-.48*rise);
+  control[3].set(1.152*restSide+curl*.19*rise,.188+rise*1.68,-1.158-1.02*rise);
+  control[4].set(1.206*restSide+curl*.27,.171+1.94*rise,-.549-1.66*rise);
+  control[5].set(1.111*restSide+curl*.36,.267+rise*2.02,.035-2.38*rise);
+  control[6].set(1.025*restSide+curl*.42,.466+.024*sin(t*2.7)+rise*1.58,-.491-2.06*rise+curl*.28*(1-.5*rise));
   for(let j=0;j<=6;j++)control[j].z+=nap*.235*(1-ramp(j,1,4));
   for(let j=1;j<=6;j++){
    control[j].lerp(vertex.set(.06+.067*j,.152+.012*max(0,j-4)+curl*.14,-1.621-j*.224+.058*curl*j),max(0,sit-nap));
@@ -740,6 +755,28 @@ export async function createCat(dense=true,base='room/',onProgress=null){
  if(onProgress)onProgress(0.56,'雕刻胖胖面部与眼眸…');
  const {head,ears,eyes,jaw}=makeHead(root,cfg);
  head.scale.set(.747,.752,.749);
+ // 蓬松肩颈融合毛领 (NeckRuff)：半跟随头颈旋转与俯仰，无缝衔接 Skull 与躯干颈口，彻底消除头身接缝
+ const neckRuff=coat(
+  root,
+  [0,1.62,1.12],
+  [.49,.40,.51],
+  (x,y,z)=>{
+   const dorsal=ramp(y,-.08,.20)*(1-ramp(z,.22,.48))*(1-ramp(abs(x),.24,.46));
+   const band=.5+.5*sin(22*z+9*x);
+   const g=gold().multiplyScalar(.97+.05*band);
+   return milk().lerp(g,dorsal*.96).lerp(new T.Color(0xf5e8d3),.08*(1-dorsal));
+  },
+  Math.max(1200,Math.round((cfg.headFur||26000)*.085)),
+  .062,
+  p=>{
+   const taper=1-.18*ramp(p.y,-.25,.42);
+   p.x*=taper*(1+.12*ramp(-p.y,-.1,.38));
+   p.z*=.94+.14*ramp(-p.y,-.1,.38);
+  },
+  42,
+  26
+ );
+ neckRuff.name='NeckRuff';
  await nextFrame();
  if(onProgress)onProgress(0.86,'梳理蓬松大尾巴…');
  const tail=makeTail(root,cfg.tailFur??4900),shade=shadow(root,2.75,4.73,.69);
@@ -757,6 +794,13 @@ export async function createCat(dense=true,base='room/',onProgress=null){
    1.41-.09*rest+.118*nap-.198*lounge+.193*bow);
   head.rotation.order='YXZ';
   head.rotation.set(-.097+tilt+.595*bow-.24*pet+.017*sin(t*2),look,.043*sin(t*.86)+.013*lounge+.178*pet+.163*nap);
+  // 肩颈蓬松毛领动态桥接头骨底座与前胸肩胛
+  neckRuff.position.set(
+   head.position.x*.64,
+   head.position.y-.33+.06*(nap+lounge)+.11*bow,
+   head.position.z-.27-.05*(nap+lounge)
+  );
+  neckRuff.rotation.set(head.rotation.x*.42-.18,head.rotation.y*.52,head.rotation.z*.35);
   if(t>blinkAt+.23)blinkAt=t+1.87+Math.random()*4.24;
   const blink=clamp(1-abs(t-blinkAt-.104)*9.6);
   const open=clamp((1-max(nap,blink,pet*.98)) * 1.12-.12);eyes.forEach(eye=>eye(open,look,tilt));

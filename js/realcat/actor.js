@@ -2,8 +2,8 @@
 // 复用 handoff/pangpang-3d 分支的实拍深度雕塑头骨、markings 采样毛色、body.bin 连续蒙皮四肢与 fleece 绒毛着色器
 
 import * as T from '../vendor/three.module.min.js';
-import { createCat } from './model.js?v=6';
-import { groomSurfaces } from './fleece.js?v=6';
+import { createCat } from './model.js?v=8';
+import { groomSurfaces } from './fleece.js?v=8';
 
 export const CAT_SCALE = 0.56;
 
@@ -73,6 +73,16 @@ export class RealPunpunActor {
     this.shieldRing = this._buildMoonlightShield();
     this.shieldRing.visible = false;
     this.pivot.add(this.shieldRing);
+
+    // 破障巨冲浪花护体光环
+    this.feverAura = this._buildFeverWaveAura();
+    this.feverAura.visible = false;
+    this.pivot.add(this.feverAura);
+
+    // 海岛衣橱 3D 装扮挂点（头部装扮挂 cat.head，水手领巾挂 cat.root 颈部）
+    this.cosmeticId = 'none';
+    this.headCosmetics = this._buildHeadCosmetics();
+    this.neckSailor = this._buildSailorScarf();
   }
 
   async load(tier = 'mid', onProgress = null) {
@@ -101,6 +111,8 @@ export class RealPunpunActor {
   _mountCatInstance(catObj, isFallback) {
     if (this.cat && this.cat.root) {
       if (this.copter.parent) this.copter.parent.remove(this.copter);
+      if (this.headCosmetics.parent) this.headCosmetics.parent.remove(this.headCosmetics);
+      if (this.neckSailor.parent) this.neckSailor.parent.remove(this.neckSailor);
       this.poseOffset.remove(this.cat.root);
     }
 
@@ -110,8 +122,13 @@ export class RealPunpunActor {
     this.poseOffset.add(this.cat.root);
 
     // 将轻巧竹蜻蜓挂在真猫头顶后上方，不遮挡额头虎斑与双耳
-    this.copter.position.set(0, 0.62, -0.08);
+    this.copter.position.set(0, 0.68, -0.1);
     this.cat.head.add(this.copter);
+
+    // 挂载海岛衣橱头部与颈部 3D 装扮
+    this.cat.head.add(this.headCosmetics);
+    this.cat.root.add(this.neckSailor);
+    this.setCosmetic(this.cosmeticId);
 
     this.shades = [];
     this.furMeshes = [];
@@ -295,6 +312,196 @@ export class RealPunpunActor {
     return g;
   }
 
+  _buildFeverWaveAura() {
+    const g = new T.Group();
+    const foamMat = new T.MeshBasicMaterial({
+      color: 0x6be8ff,
+      transparent: true,
+      opacity: 0.72,
+      side: T.DoubleSide,
+    });
+    const goldMat = new T.MeshBasicMaterial({
+      color: 0xffe066,
+      transparent: true,
+      opacity: 0.75,
+      side: T.DoubleSide,
+    });
+    const wave1 = new T.Mesh(new T.TorusGeometry(1.05, 0.045, 10, 40), foamMat);
+    wave1.rotation.x = Math.PI / 2;
+    wave1.position.y = 0.22;
+    const wave2 = new T.Mesh(new T.TorusGeometry(0.86, 0.032, 10, 36), goldMat);
+    wave2.rotation.x = Math.PI / 2.2;
+    wave2.position.y = 0.48;
+    g.add(wave1, wave2);
+    return g;
+  }
+
+  _buildHeadCosmetics() {
+    const wrap = new T.Group();
+
+    // 1. 海风宽檐草帽 (straw_hat) — 巧置双耳之间微后倾，绝不挡脸或盖住耳朵
+    const hat = new T.Group();
+    hat.name = 'straw_hat';
+    hat.position.set(0, 0.56, -0.04);
+    hat.rotation.x = -0.16;
+    const strawMat = new T.MeshStandardMaterial({ color: 0xf0c975, roughness: 0.72, flatShading: true });
+    const ribbonMat = new T.MeshStandardMaterial({ color: 0xdc3f22, roughness: 0.5 });
+    const brim = new T.Mesh(new T.CylinderGeometry(0.46, 0.48, 0.035, 24), strawMat);
+    const dome = new T.Mesh(new T.CylinderGeometry(0.25, 0.29, 0.17, 20), strawMat);
+    dome.position.y = 0.09;
+    const band = new T.Mesh(new T.CylinderGeometry(0.295, 0.298, 0.045, 20), ribbonMat);
+    band.position.y = 0.035;
+    const bowL = new T.Mesh(new T.BoxGeometry(0.11, 0.055, 0.04), ribbonMat);
+    bowL.position.set(0.06, 0.04, -0.29);
+    bowL.rotation.z = 0.25;
+    const bowR = new T.Mesh(new T.BoxGeometry(0.11, 0.055, 0.04), ribbonMat);
+    bowR.position.set(-0.06, 0.04, -0.29);
+    bowR.rotation.z = -0.25;
+    hat.add(brim, dome, band, bowL, bowR);
+    wrap.add(hat);
+
+    // 2. 王牌飞行员护目镜 (aviator) — 架在额头上方，完整露出琥珀大眼
+    const goggles = new T.Group();
+    goggles.name = 'aviator';
+    goggles.position.set(0, 0.27, 0.42);
+    goggles.rotation.x = -0.22;
+    const strapMat = new T.MeshStandardMaterial({ color: 0x5c3822, roughness: 0.7 });
+    const brassMat = new T.MeshStandardMaterial({ color: 0xf4be44, roughness: 0.28, metalness: 0.65 });
+    const lensMat = new T.MeshStandardMaterial({
+      color: 0x35a7ff,
+      emissive: 0x124e88,
+      emissiveIntensity: 0.35,
+      roughness: 0.1,
+      metalness: 0.35,
+    });
+    const strap = new T.Mesh(new T.TorusGeometry(0.54, 0.032, 8, 28), strapMat);
+    strap.rotation.x = Math.PI / 2;
+    strap.position.set(0, -0.02, -0.4);
+    strap.scale.set(1.06, 0.96, 1);
+    const bridge = new T.Mesh(new T.BoxGeometry(0.14, 0.035, 0.04), brassMat);
+    bridge.position.set(0, 0.02, 0.06);
+    goggles.add(strap, bridge);
+    [-1, 1].forEach((s) => {
+      const rim = new T.Mesh(new T.TorusGeometry(0.135, 0.026, 10, 22), brassMat);
+      rim.position.set(s * 0.2, 0.01, 0.04);
+      rim.rotation.y = s * 0.22;
+      const lens = new T.Mesh(new T.SphereGeometry(0.128, 16, 12), lensMat);
+      lens.scale.set(1, 1, 0.36);
+      lens.position.set(s * 0.2, 0.01, 0.045);
+      lens.rotation.y = s * 0.22;
+      goggles.add(rim, lens);
+    });
+    wrap.add(goggles);
+
+    // 3. 蜜桃樱花祈福花环 (sakura)
+    const sakura = new T.Group();
+    sakura.name = 'sakura';
+    sakura.position.set(0, 0.48, 0.02);
+    sakura.rotation.x = 0.12;
+    const vineMat = new T.MeshStandardMaterial({ color: 0x58a846, roughness: 0.75 });
+    const petalMat = new T.MeshStandardMaterial({ color: 0xffadc6, roughness: 0.55 });
+    const stamenMat = new T.MeshStandardMaterial({ color: 0xffd15c, roughness: 0.45 });
+    const vine = new T.Mesh(new T.TorusGeometry(0.38, 0.022, 8, 28), vineMat);
+    vine.rotation.x = Math.PI / 2;
+    sakura.add(vine);
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + 0.25;
+      const fl = new T.Group();
+      fl.position.set(Math.cos(ang) * 0.39, 0.02, Math.sin(ang) * 0.39);
+      fl.lookAt(Math.cos(ang) * 1.2, 0.35, Math.sin(ang) * 1.2);
+      for (let p = 0; p < 5; p++) {
+        const pa = (p / 5) * Math.PI * 2;
+        const pet = new T.Mesh(new T.SphereGeometry(0.048, 8, 8), petalMat);
+        pet.scale.set(0.85, 1.2, 0.38);
+        pet.position.set(Math.cos(pa) * 0.048, Math.sin(pa) * 0.048, 0);
+        pet.rotation.z = pa - Math.PI / 2;
+        fl.add(pet);
+      }
+      const core = new T.Mesh(new T.SphereGeometry(0.028, 8, 8), stamenMat);
+      core.position.z = 0.015;
+      fl.add(core);
+      sakura.add(fl);
+    }
+    wrap.add(sakura);
+
+    // 4. 黄金小鱼猫皇冠 (crown)
+    const crown = new T.Group();
+    crown.name = 'crown';
+    crown.position.set(0, 0.57, 0.02);
+    crown.rotation.x = -0.08;
+    const goldMat = new T.MeshStandardMaterial({
+      color: 0xffcf40,
+      emissive: 0x6e4700,
+      emissiveIntensity: 0.25,
+      roughness: 0.22,
+      metalness: 0.72,
+    });
+    const rubyMat = new T.MeshStandardMaterial({
+      color: 0xff3b4e,
+      emissive: 0x7a0c18,
+      emissiveIntensity: 0.35,
+      roughness: 0.15,
+    });
+    const baseRing = new T.Mesh(new T.CylinderGeometry(0.24, 0.22, 0.1, 20), goldMat);
+    crown.add(baseRing);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + Math.PI / 2;
+      const spike = new T.Mesh(new T.ConeGeometry(0.068, 0.16, 8), goldMat);
+      spike.position.set(Math.cos(a) * 0.21, 0.12, Math.sin(a) * 0.21);
+      const pearl = new T.Mesh(new T.SphereGeometry(0.026, 8, 8), i === 0 ? rubyMat : goldMat);
+      pearl.position.set(Math.cos(a) * 0.21, 0.2, Math.sin(a) * 0.21);
+      crown.add(spike, pearl);
+    }
+    const frontGem = new T.Mesh(new T.OctahedronGeometry(0.048, 0), rubyMat);
+    frontGem.position.set(0, 0.01, 0.23);
+    crown.add(frontGem);
+    wrap.add(crown);
+
+    return wrap;
+  }
+
+  _buildSailorScarf() {
+    const scarf = new T.Group();
+    scarf.name = 'sailor';
+    const navyMat = new T.MeshStandardMaterial({ color: 0x1e578f, roughness: 0.65 });
+    const whiteMat = new T.MeshStandardMaterial({ color: 0xfffdf6, roughness: 0.6 });
+    const redMat = new T.MeshStandardMaterial({ color: 0xdc3f22, roughness: 0.55 });
+    const goldMat = new T.MeshStandardMaterial({ color: 0xffc940, roughness: 0.28, metalness: 0.6 });
+
+    const collar = new T.Mesh(new T.TorusGeometry(0.49, 0.075, 12, 28), navyMat);
+    collar.rotation.x = Math.PI / 2 + 0.32;
+    collar.scale.set(1.04, 1.14, 1);
+
+    const trim = new T.Mesh(new T.TorusGeometry(0.515, 0.022, 8, 28), whiteMat);
+    trim.rotation.x = Math.PI / 2 + 0.32;
+    trim.scale.set(1.04, 1.14, 1);
+    trim.position.y = 0.03;
+
+    // 胸前红领结与黄金小船锚徽章
+    const knot = new T.Mesh(new T.SphereGeometry(0.085, 12, 10), redMat);
+    knot.position.set(0, -0.15, 0.54);
+    [-1, 1].forEach((s) => {
+      const tail = new T.Mesh(new T.ConeGeometry(0.068, 0.26, 8), redMat);
+      tail.position.set(s * 0.08, -0.28, 0.55);
+      tail.rotation.z = s * 0.28;
+      tail.rotation.x = Math.PI + 0.15;
+      scarf.add(tail);
+    });
+    const medal = new T.Mesh(new T.CylinderGeometry(0.058, 0.058, 0.022, 14), goldMat);
+    medal.rotation.x = Math.PI / 2;
+    medal.position.set(0, -0.15, 0.62);
+
+    scarf.add(collar, trim, knot, medal);
+    return scarf;
+  }
+
+  setCosmetic(id = 'none') {
+    this.cosmeticId = id || 'none';
+    for (const child of this.headCosmetics.children) {
+      child.visible = child.name === this.cosmeticId;
+    }
+    this.neckSailor.visible = this.cosmeticId === 'sailor';
+  }
   triggerMeow(duration = 0.85) {
     this.meowTimer = duration;
   }
@@ -345,15 +552,40 @@ export class RealPunpunActor {
       });
     }
 
-    const { surfboard = false, copter = false, copterSpeed = 28, shield = false } = equipments;
+    const {
+      surfboard = false,
+      copter = false,
+      copterSpeed = 28,
+      shield = false,
+      fever = false,
+    } = equipments;
     this.surfboard.visible = surfboard;
     this.copter.visible = copter;
-    if (copter && this.rotor) {
-      this.rotor.rotation.y += copterSpeed * dt;
+    if (copter) {
+      // 戴草帽或皇冠时自动微抬竹蜻蜓高度，确保两者叠戴精致不穿模
+      const tallHat = this.cosmeticId === 'straw_hat' || this.cosmeticId === 'crown';
+      this.copter.position.y = tallHat ? 0.82 : 0.66;
+      if (this.rotor) this.rotor.rotation.y += copterSpeed * dt;
     }
     this.shieldRing.visible = shield;
     if (shield) {
       this.shieldRing.rotation.y += dt * 1.9;
+    }
+    this.feverAura.visible = fever;
+    if (fever) {
+      this.feverAura.rotation.y -= dt * 4.5;
+      const pulse = 1 + Math.sin(this.time * 14) * 0.08;
+      this.feverAura.scale.set(pulse, 1, pulse);
+    }
+
+    // 水手领巾动态跟随真猫颈胸高度与俯伏姿态
+    if (this.neckSailor.visible && this.cat && this.cat.head) {
+      this.neckSailor.position.set(
+        this.cat.head.position.x * 0.55,
+        this.cat.head.position.y - 0.36,
+        this.cat.head.position.z - 0.24
+      );
+      this.neckSailor.rotation.y = this.cat.head.rotation.y * 0.45;
     }
   }
 }
