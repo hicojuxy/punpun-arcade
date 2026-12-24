@@ -1,18 +1,18 @@
 // 胖胖海滨跑酷 & 晴空飞跃 — 真猫胖胖多档加载调度、电影级后处理画质系统、移动端零崩溃守护与明信片导出总控
 
 import * as T from './vendor/three.module.min.js';
-import { COSMETICS, MEDALS, QUEST_POOL } from './config.js?v=8';
-import { sound } from './audio.js?v=8';
+import { COSMETICS, MEDALS, QUEST_POOL } from './config.js?v=9';
+import { sound } from './audio.js?v=9';
 import {
   IslandPostPipeline,
   QUALITY_ORDER,
   QUALITY_TIERS,
   detectOptimalQuality,
   isMobileDevice,
-} from './postfx.js?v=8';
-import { RealPunpunActor } from './realcat/actor.js?v=8';
-import { Runner3DWorld } from './runner3d.js?v=8';
-import { Flappy3DWorld } from './flappy3d.js?v=8';
+} from './postfx.js?v=9';
+import { RealPunpunActor } from './realcat/actor.js?v=9';
+import { Runner3DWorld } from './runner3d.js?v=9';
+import { Flappy3DWorld } from './flappy3d.js?v=9';
 
 const STORAGE = {
   BEST_FLAP: 'punpun_arcade_best_flap_v1',
@@ -640,46 +640,39 @@ class PunpunIslandArcade {
 
       if (w.state !== 'playing') return;
 
+      this.swipePointerId = e.pointerId;
+      this.swipeActive = true;
+      this.swipedOnce = false;
+      this.swipeOrigin = { x: e.clientX, y: e.clientY };
+
       if (this.mode === 'flap') {
-        this.swipeActive = true;
-        this.swipedOnce = false;
-        this.swipeOrigin = { x: e.clientX, y: e.clientY };
         this.flapWorld.flap();
         this.syncHUD();
         return;
       }
 
-      // 跑酷模式支持双击画面直接释放「海浪破障巨冲」！
-      const nowMs = performance.now();
-      if (nowMs - this.lastTapAt < 270 && this.runWorld.hasHoverboard) {
-        this.runWorld.activateFeverDash({ onBanner: (txt) => this.showToast(txt) });
-        this.lastTapAt = 0;
-        this.syncHUD();
-        return;
-      }
-      this.lastTapAt = nowMs;
-
-      this.swipeActive = true;
-      this.swipedOnce = false;
-      this.swipeOrigin = { x: e.clientX, y: e.clientY };
       try {
         this.canvas.setPointerCapture(e.pointerId);
       } catch (_) {}
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
-      if (!this.swipeActive) return;
+      // 单次按下到抬起（一次滑动手势）严格锁死最多只触发 1 次动作，左右滑动永远只移动 1 格！
+      if (!this.swipeActive || this.swipedOnce) return;
+      if (this.swipePointerId !== undefined && e.pointerId !== this.swipePointerId) return;
+
       const dx = e.clientX - this.swipeOrigin.x;
       const dy = e.clientY - this.swipeOrigin.y;
       if (this.mode === 'flap') {
-        if (!this.swipedOnce && dy > 28 && Math.abs(dy) > Math.abs(dx)) {
+        if (dy > 28 && Math.abs(dy) > Math.abs(dx)) {
           this.flapWorld.dive();
           this.swipedOnce = true;
           this.syncHUD();
         }
         return;
       }
-      const threshold = 18;
+
+      const threshold = 24;
       if (Math.abs(dx) < threshold && Math.abs(dy) < threshold) return;
 
       if (Math.abs(dx) > Math.abs(dy)) {
@@ -691,22 +684,35 @@ class PunpunIslandArcade {
       }
 
       this.swipedOnce = true;
-      this.swipeOrigin = { x: e.clientX, y: e.clientY };
+      this.lastTapAt = 0;
       this.syncHUD();
     });
 
     this.canvas.addEventListener('pointerup', (e) => {
-      if (this.mode === 'run' && this.swipeActive && !this.swipedOnce && this.runWorld.state === 'playing') {
-        const relX = e.clientX / Math.max(1, window.innerWidth);
-        if (relX < 0.32) this.runWorld.moveLane(-1);
-        else if (relX > 0.68) this.runWorld.moveLane(1);
-        else this.runWorld.jump();
+      if (this.swipePointerId !== undefined && e.pointerId !== this.swipePointerId) return;
+      const moveDist = Math.hypot(e.clientX - this.swipeOrigin.x, e.clientY - this.swipeOrigin.y);
+
+      if (this.mode === 'run' && this.swipeActive && !this.swipedOnce && moveDist < 14 && this.runWorld.state === 'playing') {
+        const nowMs = performance.now();
+        if (nowMs - this.lastTapAt < 260 && this.runWorld.hasHoverboard) {
+          this.runWorld.activateFeverDash({ onBanner: (txt) => this.showToast(txt) });
+          this.lastTapAt = 0;
+        } else {
+          this.lastTapAt = nowMs;
+          const relX = e.clientX / Math.max(1, window.innerWidth);
+          if (relX < 0.32) this.runWorld.moveLane(-1);
+          else if (relX > 0.68) this.runWorld.moveLane(1);
+          else this.runWorld.jump();
+        }
+        this.syncHUD();
       }
       this.swipeActive = false;
+      this.swipePointerId = undefined;
     });
 
     this.canvas.addEventListener('pointercancel', () => {
       this.swipeActive = false;
+      this.swipePointerId = undefined;
     });
 
     window.addEventListener('keydown', (e) => {
