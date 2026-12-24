@@ -108,8 +108,8 @@ export class RealPunpunActor {
     this.cat.root.scale.setScalar(CAT_SCALE);
     this.poseOffset.add(this.cat.root);
 
-    // 将轻巧竹蜻蜓挂在真猫头顶后上方，不遮挡额头虎斑与双耳
-    this.copter.position.set(0, 0.68, -0.1);
+    // 将轻巧竹蜻蜓挂在真猫头顶后上方，贴合新版饱满颅顶且不遮挡额头虎斑与双耳
+    this.copter.position.set(0, 0.59, -0.08);
     this.cat.head.add(this.copter);
 
     // 挂载海岛衣橱头部与颈部 3D 装扮
@@ -323,10 +323,10 @@ export class RealPunpunActor {
   _buildHeadCosmetics() {
     const wrap = new T.Group();
 
-    // 1. 海风宽檐草帽 (straw_hat) — 巧置双耳之间微后倾，绝不挡脸或盖住耳朵
+    // 1. 海风宽檐草帽 (straw_hat) — 巧置新版颅顶双耳之间微后倾，绝不挡脸或盖住耳朵
     const hat = new T.Group();
     hat.name = 'straw_hat';
-    hat.position.set(0, 0.56, -0.04);
+    hat.position.set(0, 0.57, -0.05);
     hat.rotation.x = -0.16;
     const strawMat = new T.MeshStandardMaterial({ color: 0xf0c975, roughness: 0.72, flatShading: true });
     const ribbonMat = new T.MeshStandardMaterial({ color: 0xdc3f22, roughness: 0.5 });
@@ -344,10 +344,10 @@ export class RealPunpunActor {
     hat.add(brim, dome, band, bowL, bowR);
     wrap.add(hat);
 
-    // 2. 王牌飞行员护目镜 (aviator) — 架在额头上方，完整露出琥珀大眼
+    // 2. 王牌飞行员护目镜 (aviator) — 贴合新版饱满圆润额头表面，完整露出琥珀大眼
     const goggles = new T.Group();
     goggles.name = 'aviator';
-    goggles.position.set(0, 0.27, 0.42);
+    goggles.position.set(0, 0.3, 0.55);
     goggles.rotation.x = -0.22;
     const strapMat = new T.MeshStandardMaterial({ color: 0x5c3822, roughness: 0.7 });
     const brassMat = new T.MeshStandardMaterial({ color: 0xf4be44, roughness: 0.28, metalness: 0.65 });
@@ -358,10 +358,10 @@ export class RealPunpunActor {
       roughness: 0.1,
       metalness: 0.35,
     });
-    const strap = new T.Mesh(new T.TorusGeometry(0.54, 0.032, 8, 28), strapMat);
+    const strap = new T.Mesh(new T.TorusGeometry(0.64, 0.032, 8, 28), strapMat);
     strap.rotation.x = Math.PI / 2;
-    strap.position.set(0, -0.02, -0.4);
-    strap.scale.set(1.06, 0.96, 1);
+    strap.position.set(0, -0.02, -0.68);
+    strap.scale.set(1.03, 1.12, 1);
     const bridge = new T.Mesh(new T.BoxGeometry(0.14, 0.035, 0.04), brassMat);
     bridge.position.set(0, 0.02, 0.06);
     goggles.add(strap, bridge);
@@ -377,21 +377,21 @@ export class RealPunpunActor {
     });
     wrap.add(goggles);
 
-    // 3. 蜜桃樱花祈福花环 (sakura)
+    // 3. 蜜桃樱花祈福花环 (sakura) — 适配新版饱满头围，6 朵樱花 360° 绽放在毛发外层
     const sakura = new T.Group();
     sakura.name = 'sakura';
-    sakura.position.set(0, 0.48, 0.02);
+    sakura.position.set(0, 0.52, -0.08);
     sakura.rotation.x = 0.12;
     const vineMat = new T.MeshStandardMaterial({ color: 0x58a846, roughness: 0.75 });
     const petalMat = new T.MeshStandardMaterial({ color: 0xffadc6, roughness: 0.55 });
     const stamenMat = new T.MeshStandardMaterial({ color: 0xffd15c, roughness: 0.45 });
-    const vine = new T.Mesh(new T.TorusGeometry(0.38, 0.022, 8, 28), vineMat);
+    const vine = new T.Mesh(new T.TorusGeometry(0.43, 0.022, 8, 28), vineMat);
     vine.rotation.x = Math.PI / 2;
     sakura.add(vine);
     for (let i = 0; i < 6; i++) {
       const ang = (i / 6) * Math.PI * 2 + 0.25;
       const fl = new T.Group();
-      fl.position.set(Math.cos(ang) * 0.39, 0.02, Math.sin(ang) * 0.39);
+      fl.position.set(Math.cos(ang) * 0.44, 0.02, Math.sin(ang) * 0.44);
       fl.lookAt(Math.cos(ang) * 1.2, 0.35, Math.sin(ang) * 1.2);
       for (let p = 0; p < 5; p++) {
         const pa = (p / 5) * Math.PI * 2;
@@ -411,7 +411,7 @@ export class RealPunpunActor {
     // 4. 黄金小鱼猫皇冠 (crown)
     const crown = new T.Group();
     crown.name = 'crown';
-    crown.position.set(0, 0.57, 0.02);
+    crown.position.set(0, 0.58, -0.02);
     crown.rotation.x = -0.08;
     const goldMat = new T.MeshStandardMaterial({
       color: 0xffcf40,
@@ -452,28 +452,28 @@ export class RealPunpunActor {
     const redMat = new T.MeshStandardMaterial({ color: 0xdc3f22, roughness: 0.55 });
     const goldMat = new T.MeshStandardMaterial({ color: 0xffc940, roughness: 0.28, metalness: 0.6 });
 
-    const collar = new T.Mesh(new T.TorusGeometry(0.49, 0.075, 12, 28), navyMat);
+    const collar = new T.Mesh(new T.TorusGeometry(0.66, 0.078, 12, 32), navyMat);
     collar.rotation.x = Math.PI / 2 + 0.32;
-    collar.scale.set(1.04, 1.14, 1);
+    collar.scale.set(1.04, 1.16, 1);
 
-    const trim = new T.Mesh(new T.TorusGeometry(0.515, 0.022, 8, 28), whiteMat);
+    const trim = new T.Mesh(new T.TorusGeometry(0.688, 0.024, 8, 32), whiteMat);
     trim.rotation.x = Math.PI / 2 + 0.32;
-    trim.scale.set(1.04, 1.14, 1);
-    trim.position.y = 0.03;
+    trim.scale.set(1.04, 1.16, 1);
+    trim.position.y = 0.032;
 
-    // 胸前红领结与黄金小船锚徽章
-    const knot = new T.Mesh(new T.SphereGeometry(0.085, 12, 10), redMat);
-    knot.position.set(0, -0.15, 0.54);
+    // 胸前红领结与黄金小船锚徽章（贴合新版 e295c36 饱满圆润咽喉与前胸白毛外侧）
+    const knot = new T.Mesh(new T.SphereGeometry(0.088, 12, 10), redMat);
+    knot.position.set(0, -0.16, 0.78);
     [-1, 1].forEach((s) => {
-      const tail = new T.Mesh(new T.ConeGeometry(0.068, 0.26, 8), redMat);
-      tail.position.set(s * 0.08, -0.28, 0.55);
+      const tail = new T.Mesh(new T.ConeGeometry(0.07, 0.27, 8), redMat);
+      tail.position.set(s * 0.085, -0.29, 0.79);
       tail.rotation.z = s * 0.28;
-      tail.rotation.x = Math.PI + 0.15;
+      tail.rotation.x = Math.PI + 0.16;
       scarf.add(tail);
     });
-    const medal = new T.Mesh(new T.CylinderGeometry(0.058, 0.058, 0.022, 14), goldMat);
+    const medal = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, 0.024, 14), goldMat);
     medal.rotation.x = Math.PI / 2;
-    medal.position.set(0, -0.15, 0.62);
+    medal.position.set(0, -0.16, 0.855);
 
     scarf.add(collar, trim, knot, medal);
     return scarf;
@@ -580,7 +580,7 @@ export class RealPunpunActor {
     if (copter) {
       // 戴草帽或皇冠时自动微抬竹蜻蜓高度，确保两者叠戴精致不穿模
       const tallHat = this.cosmeticId === 'straw_hat' || this.cosmeticId === 'crown';
-      this.copter.position.y = tallHat ? 0.82 : 0.66;
+      this.copter.position.y = tallHat ? 0.79 : 0.59;
       if (this.rotor) this.rotor.rotation.y += copterSpeed * dt;
     }
     this.shieldRing.visible = shield;
@@ -594,12 +594,12 @@ export class RealPunpunActor {
       this.feverAura.scale.set(pulse, 1, pulse);
     }
 
-    // 水手领巾动态跟随真猫颈胸高度与俯伏姿态
+    // 水手领巾动态跟随新版真猫饱满颈胸高度与俯伏姿态
     if (this.neckSailor.visible && this.cat && this.cat.head) {
       this.neckSailor.position.set(
         this.cat.head.position.x * 0.55,
-        this.cat.head.position.y - 0.36,
-        this.cat.head.position.z - 0.24
+        this.cat.head.position.y - 0.34,
+        this.cat.head.position.z - 0.16
       );
       this.neckSailor.rotation.y = this.cat.head.rotation.y * 0.45;
     }
