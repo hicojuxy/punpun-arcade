@@ -2,7 +2,7 @@
 // 真猫胖胖佩戴轻巧黄铜竹蜻蜓飞跃波浪大海、灯塔群岛与海港航标柱
 
 import * as T from './vendor/three.module.min.js';
-import { sound } from './audio.js?v=10';
+import { sound } from './audio.js?v=11';
 import {
   PALETTE,
   addBall,
@@ -25,7 +25,7 @@ import {
   createSeagullFlock,
   createSunlitMotes,
   grp,
-} from './islandArt.js?v=10';
+} from './islandArt.js?v=11';
 
 const FLOOR_Y = -4.2;
 const CEIL_Y = 5.2;
@@ -603,6 +603,7 @@ export class Flappy3DWorld {
         copterSpeed: this.ringBoostTimer > 0 ? 52 : 36,
         shield: this.hasShield,
         fever: this.ringBoostTimer > 0,
+        nightLevel: this.nightLevel,
       }
     );
 

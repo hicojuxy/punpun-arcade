@@ -2,7 +2,7 @@
 // 真猫胖胖四足步态蒙皮 + 慢速起步随分数平滑渐进提速 + 波浪泡沫大海与灯塔风车绘本海岸
 
 import * as T from './vendor/three.module.min.js';
-import { sound } from './audio.js?v=10';
+import { sound } from './audio.js?v=11';
 import {
   PALETTE,
   addBall,
@@ -33,7 +33,7 @@ import {
   sharedTunnelLampGlow,
   sharedWindowGlass,
   updateWindGrassTime,
-} from './islandArt.js?v=10';
+} from './islandArt.js?v=11';
 
 const LANES = [-2.35, 0, 2.35];
 // 黄金跑酷列车高度 (2.22m)：配合 14.4 起跳初速（最高跳 3.14m），支持像《地铁跑酷》一样直接平地跳上迎面飞驰的运动列车车顶！
@@ -1067,6 +1067,8 @@ export class Runner3DWorld {
         copterSpeed: 34,
         shield: false,
         fever: this.feverTimer > 0,
+        nightLevel: this.nightLevel,
+        tunnelBlend: this.tunnelBlend,
       }
     );
 

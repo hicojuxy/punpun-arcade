@@ -1,18 +1,18 @@
 // 胖胖海滨跑酷 & 晴空飞跃 — 真猫胖胖多档加载调度、电影级后处理画质系统、移动端零崩溃守护与明信片导出总控
 
 import * as T from './vendor/three.module.min.js';
-import { COSMETICS, MEDALS, QUEST_POOL } from './config.js?v=10';
-import { sound } from './audio.js?v=10';
+import { COSMETICS, MEDALS, QUEST_POOL } from './config.js?v=11';
+import { sound } from './audio.js?v=11';
 import {
   IslandPostPipeline,
   QUALITY_ORDER,
   QUALITY_TIERS,
   detectOptimalQuality,
   isMobileDevice,
-} from './postfx.js?v=10';
-import { RealPunpunActor } from './realcat/actor.js?v=10';
-import { Runner3DWorld } from './runner3d.js?v=10';
-import { Flappy3DWorld } from './flappy3d.js?v=10';
+} from './postfx.js?v=11';
+import { RealPunpunActor } from './realcat/actor.js?v=11';
+import { Runner3DWorld } from './runner3d.js?v=11';
+import { Flappy3DWorld } from './flappy3d.js?v=11';
 
 const STORAGE = {
   BEST_FLAP: 'punpun_arcade_best_flap_v1',
@@ -152,7 +152,7 @@ class PunpunIslandArcade {
       if (loadText) loadText.textContent = `${msg} ${p}%`;
     };
 
-    // 极端弱网超时防死锁保护：若 6.5 秒内二进制网格仍未下完，先挂载轻量应急胖胖解锁开始按钮，后台继续热替换真猫！
+    // 极端弱网超时防死锁保护：放宽至 15 秒给流式下载一体化 coat.bin 充足时间，超时后先解锁按钮且后台继续热替换真猫！
     const safetyTimer = setTimeout(() => {
       if (!this.actor.ready) {
         const emergency = this.actor._buildEmergencyFallbackCat();
@@ -160,9 +160,9 @@ class PunpunIslandArcade {
         startBtn.disabled = false;
         this.syncModeStaticText();
         this.activeWorld.attachActor();
-        if (loadText) loadText.textContent = '已启用极速模式，后台继续加载高精度毛发…';
+        if (loadText) loadText.textContent = '已启用极速模式，后台继续加载一体化高清毛发…';
       }
-    }, 6500);
+    }, 15000);
 
     this.actor
       .load(this.qualityId, updateProgress)

@@ -1,50 +1,21 @@
-// 真猫胖胖 (Real Pangpang 3D) 角色共享适配器（多档 LOD 分级加载 + 手机零崩溃防死锁兜底）
-// 复用 handoff/pangpang-3d 分支的实拍深度雕塑头骨、markings 采样毛色、body.bin 连续蒙皮四肢与 fleece 绒毛着色器
+// 真猫胖胖 (Real Pangpang 3D · e295c36 一体化头颈闭合皮肤与动态短毛版) 角色共享适配器
+// 同步自 codex/pangpang-neck-hd (e295c36)：单张闭合头颈躯干皮肤 coat.bin + live 姿态下颌松弛 + down 动态绑定短毛 + cornea 物理角膜反射 + whiskers 屏幕空间胡须带
 
 import * as T from '../vendor/three.module.min.js';
-import { createCat } from './model.js?v=10';
-import { groomSurfaces } from './fleece.js?v=10';
+import { createCat } from './model.js?v=11';
+import { seed, fleece } from './fleece.js?v=11';
+import { cornea } from './cornea.js?v=11';
+import { layCoat } from './down.js?v=11';
+import { whiskerRibbon } from './whiskers.js?v=11';
 
 export const CAT_SCALE = 0.56;
 
-// 按设备能力分级真猫网格与针毛密度（全部 100% 保留实拍采样毛色、深度雕塑面庞、湿润眼睑与原声张嘴喵叫！）
-export const CAT_LOD_PROFILES = {
-  low: {
-    skullCols: 224,
-    skullRows: 138,
-    headFur: 15000,
-    bodyFur: 16500,
-    tailFur: 2200,
-    earDown: 1400,
-    skullDown: 0,
-  },
-  mid: {
-    skullCols: 296,
-    skullRows: 182,
-    headFur: 26000,
-    bodyFur: 28000,
-    tailFur: 3400,
-    earDown: 2600,
-    skullDown: 0,
-  },
-  high: {
-    skullCols: 440,
-    skullRows: 268,
-    headFur: 54000,
-    bodyFur: 54000,
-    tailFur: 4900,
-    earDown: 4800,
-    skullDown: 0,
-  },
-  ultra: {
-    skullCols: 480,
-    skullRows: 292,
-    headFur: 92000,
-    bodyFur: 94000,
-    tailFur: 4900,
-    earDown: 8200,
-    skullDown: 26000,
-  },
+// 四档画质对应的 GPU 动态绑定短毛密度倍率
+const COAT_DENSITY_SCALE = {
+  low: 0.36,
+  mid: 0.65,
+  high: 1.0,
+  ultra: 1.0,
 };
 
 export class RealPunpunActor {
@@ -54,13 +25,15 @@ export class RealPunpunActor {
     this.pivot.add(this.poseOffset);
 
     this.cat = null;
+    this.strands = [];
     this.ready = false;
     this.isFallback = false;
     this.currentTier = null;
-    this.furMeshes = [];
     this.shades = [];
     this.time = 0;
     this.meowTimer = 0;
+    this._shadowVisible = true;
+    this._shadowAirHeight = 0;
 
     // 轻巧精致的装备挂件（绝不遮挡真猫胖胖的脸部、耳朵与毛发细节）
     this.surfboard = this._buildSurfboard();
@@ -87,21 +60,35 @@ export class RealPunpunActor {
 
   async load(tier = 'mid', onProgress = null) {
     if (this.ready && !this.isFallback) return;
-    const profile = CAT_LOD_PROFILES[tier] || CAT_LOD_PROFILES.mid;
     this.currentTier = tier;
+    const coatLevel =
+      tier === 'low' ? 'phone' : tier === 'mid' ? 'phone' : tier === 'ultra' ? 'ultra' : 'room';
 
     try {
-      const built = await createCat(profile, './assets/', onProgress);
-      if (onProgress) onProgress(0.94, '梳理丝绒底毛光泽…');
-      groomSurfaces(built.root, tier === 'ultra', {
-        earDown: profile.earDown,
-        skullDown: profile.skullDown,
+      const built = await createCat(tier === 'high' || tier === 'ultra', './assets/', true, onProgress);
+      if (onProgress) onProgress(0.91, '植入物理角膜与屏幕空间胡须…');
+      whiskerRibbon(built.head);
+      built.root.traverse((o) => {
+        if (o.userData.fur || o.name.startsWith('EarFluff') || o.name.startsWith('Catchlight')) {
+          o.visible = false;
+        }
+        if (o.isMesh && /^(Iris|Pupil)/.test(o.name)) {
+          cornea(o);
+        }
+        if (o.name.startsWith('Eyelids_')) {
+          fleece(o, true);
+        }
       });
 
+      if (onProgress) onProgress(0.96, '铺设一体化动态丝绒短毛…');
+      this.strands = layCoat(built.root, seed(), coatLevel);
+
       this._mountCatInstance(built, false);
+      this.applyQualityHint(tier);
       if (onProgress) onProgress(1.0, '准备就绪');
     } catch (err) {
-      console.warn('真猫高精度网格加载受阻，已自动启用应急三维胖胖保证即刻畅玩：', err);
+      console.warn('新版真猫一体化网格加载受阻，已自动启用应急三维胖胖保证即刻畅玩：', err);
+      this.strands = [];
       const fallbackCat = this._buildEmergencyFallbackCat();
       this._mountCatInstance(fallbackCat, true);
       if (onProgress) onProgress(1.0, '准备就绪');
@@ -130,28 +117,25 @@ export class RealPunpunActor {
     this.cat.root.add(this.neckSailor);
     this.setCosmetic(this.cosmeticId);
 
-    this.shades = [];
-    this.furMeshes = [];
-    this.cat.root.traverse((o) => {
-      if (o.userData && o.userData.shade) {
-        this.shades.push({ mesh: o, baseY: o.position.y, baseOp: o.material.opacity });
-      }
-      if (o.isMesh && (o.userData?.fur || o.userData?.down || o.name?.startsWith('Fur_'))) {
-        this.furMeshes.push(o);
-      }
-    });
-
     this.ready = true;
     this.cat.update(0, { sit: 1, lounge: 1 });
+
+    this.shades = [];
+    this.cat.root.traverse((o) => {
+      if (o.userData && o.userData.shade) {
+        this.shades.push({ mesh: o, baseY: o.position.y || 0.005, baseOp: o.material.opacity });
+      }
+    });
+    this._applyGroundShadowNow();
   }
 
-  // 画质实时切换时调整毛发可见层（流畅档可进一步减轻半透明针毛 Overdraw）
+  // 画质实时切换时零卡顿调节 GPU 实例化动态短毛数量
   applyQualityHint(tier) {
-    for (const m of this.furMeshes) {
-      if (m.userData?.down) {
-        m.visible = tier === 'high' || tier === 'ultra';
-      } else {
-        m.visible = true;
+    const scale = COAT_DENSITY_SCALE[tier] ?? 1.0;
+    for (const fur of this.strands) {
+      const maxCount = fur.geometry?.userData?.maxEmitted;
+      if (maxCount) {
+        fur.geometry.instanceCount = Math.max(1000, Math.round(maxCount * scale));
       }
     }
   }
@@ -513,13 +497,39 @@ export class RealPunpunActor {
   }
 
   syncGroundShadow(visible, airHeight = 0) {
+    this._shadowVisible = visible;
+    this._shadowAirHeight = airHeight;
+    this._applyGroundShadowNow();
+  }
+
+  _applyGroundShadowNow() {
     if (!this.ready) return;
+    const visible = this._shadowVisible;
+    const airHeight = this._shadowAirHeight;
+    const fade = Math.max(0.12, 1 - airHeight * 0.24);
     for (const s of this.shades) {
       s.mesh.visible = visible;
       if (visible) {
-        s.mesh.position.y = s.baseY - airHeight / CAT_SCALE;
-        const fade = Math.max(0.14, 1 - airHeight * 0.24);
-        s.mesh.material.opacity = s.baseOp * fade;
+        s.mesh.position.y = 0.006 - airHeight / CAT_SCALE;
+        s.mesh.material.opacity = Math.min(s.mesh.material.opacity || s.baseOp, s.baseOp) * fade;
+      }
+    }
+  }
+
+  // 同步海湾白昼/落日/星夜与山洞暖光至新版动态丝绒毛发着色器
+  syncEnvironmentLight(nightLevel = 0, tunnelBlend = 0) {
+    if (!this.strands || this.strands.length === 0) return;
+    let r = 1.0 - nightLevel * 0.52;
+    let g = 0.993 - nightLevel * 0.41;
+    let b = 0.979 - nightLevel * 0.13;
+    if (tunnelBlend > 0.01) {
+      r = r * (1 - tunnelBlend * 0.18) + 0.95 * (tunnelBlend * 0.18);
+      g = g * (1 - tunnelBlend * 0.28) + 0.76 * (tunnelBlend * 0.28);
+      b = b * (1 - tunnelBlend * 0.42) + 0.54 * (tunnelBlend * 0.42);
+    }
+    for (const layer of this.strands) {
+      if (layer.material?.uniforms?.environment) {
+        layer.material.uniforms.environment.value.setRGB(r, g, b);
       }
     }
   }
@@ -536,6 +546,16 @@ export class RealPunpunActor {
           ? Math.max(0, Math.sin(this.meowTimer * Math.PI * 1.4)) * 0.85
           : 0;
 
+    const {
+      surfboard = false,
+      copter = false,
+      copterSpeed = 28,
+      shield = false,
+      fever = false,
+      nightLevel = 0,
+      tunnelBlend = 0,
+    } = equipments;
+
     if (this.ready && this.cat) {
       this.cat.update(this.time, {
         sit: pose.sit ?? 0,
@@ -548,17 +568,13 @@ export class RealPunpunActor {
         pet: pose.pet ?? 0,
         bow: pose.bow ?? 0,
         reach: pose.reach ?? 0,
+        alert: pose.alert ?? (fever ? 0.55 : 0),
         meow: meowOpen,
       });
+      // 在 cat.update (含 place() 动态猫爪与尾巴投影更新) 之后修正空中阴影贴地偏移
+      this._applyGroundShadowNow();
+      this.syncEnvironmentLight(nightLevel, tunnelBlend);
     }
-
-    const {
-      surfboard = false,
-      copter = false,
-      copterSpeed = 28,
-      shield = false,
-      fever = false,
-    } = equipments;
     this.surfboard.visible = surfboard;
     this.copter.visible = copter;
     if (copter) {
