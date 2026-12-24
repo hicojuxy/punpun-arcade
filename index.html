@@ -11,19 +11,19 @@
   <meta property="og:description" content="真猫胖胖三维毛发模型 × 胖胖群岛海滨灯塔世界，支持四档电影级画质与手机/电脑即点即玩。" />
   <meta property="og:image" content="https://arcade.punpunmaau.com/assets/sticker.jpg" />
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=9" />
+  <link rel="stylesheet" href="./styles.css?v=10" />
   <link rel="modulepreload" href="./js/vendor/three.module.min.js" />
-  <link rel="modulepreload" href="./js/main.js?v=9" />
-  <link rel="modulepreload" href="./js/postfx.js?v=9" />
-  <link rel="modulepreload" href="./js/config.js?v=9" />
-  <link rel="modulepreload" href="./js/audio.js?v=9" />
-  <link rel="modulepreload" href="./js/islandArt.js?v=9" />
-  <link rel="modulepreload" href="./js/runner3d.js?v=9" />
-  <link rel="modulepreload" href="./js/flappy3d.js?v=9" />
-  <link rel="modulepreload" href="./js/realcat/actor.js?v=9" />
-  <link rel="modulepreload" href="./js/realcat/model.js?v=9" />
-  <link rel="modulepreload" href="./js/realcat/fleece.js?v=9" />
-  <link rel="modulepreload" href="./js/realcat/markings.js?v=9" />
+  <link rel="modulepreload" href="./js/main.js?v=10" />
+  <link rel="modulepreload" href="./js/postfx.js?v=10" />
+  <link rel="modulepreload" href="./js/config.js?v=10" />
+  <link rel="modulepreload" href="./js/audio.js?v=10" />
+  <link rel="modulepreload" href="./js/islandArt.js?v=10" />
+  <link rel="modulepreload" href="./js/runner3d.js?v=10" />
+  <link rel="modulepreload" href="./js/flappy3d.js?v=10" />
+  <link rel="modulepreload" href="./js/realcat/actor.js?v=10" />
+  <link rel="modulepreload" href="./js/realcat/model.js?v=10" />
+  <link rel="modulepreload" href="./js/realcat/fleece.js?v=10" />
+  <link rel="modulepreload" href="./js/realcat/markings.js?v=10" />
 </head>
 <body>
   <canvas id="view"></canvas>
@@ -39,6 +39,7 @@
       <button type="button" class="pill dark-pill js-btn-wardrobe" title="海岛小鱼干金库（点击打开衣橱与委托）">🐟 金库 <b class="js-fish-bank">0</b></button>
       <span class="pill" title="当前模式最高分">最高 <b class="js-best">0</b></span>
       <button type="button" class="tool-btn js-btn-wardrobe" title="海岛衣橱与悬赏委托">衣橱</button>
+      <button type="button" class="tool-btn js-btn-fps" title="点击切换 120帧极速高刷 / 60帧均衡省电">⚡ 120帧</button>
       <button type="button" class="tool-btn js-btn-quality" title="点击切换画面品质档位（流畅/标准/精细/极致）">画质：标准</button>
       <button type="button" class="tool-btn js-btn-medals" title="勋章与真猫档案">勋章</button>
       <button type="button" class="tool-btn js-btn-sound" title="声音开关">声音</button>
@@ -107,6 +108,11 @@
       <p>海风正好，胖胖在木栈道上舔了舔爪子。</p>
 
       <div class="quality-picker-box">
+        <span class="qp-label">帧率上限（高刷屏推荐 120帧）</span>
+        <div class="fps-pills" role="radiogroup" aria-label="帧率档位" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px">
+          <button type="button" class="q-pill fps-pill" data-fps="120">⚡ 120帧 极速</button>
+          <button type="button" class="q-pill fps-pill" data-fps="60">🔋 60帧 省电</button>
+        </div>
         <span class="qp-label">画面品质</span>
         <div class="quality-pills" role="radiogroup" aria-label="画质档位">
           <button type="button" class="q-pill" data-q="low">流畅</button>
@@ -234,6 +240,6 @@
       }
     }, true);
   </script>
-  <script type="module" src="./js/main.js?v=9"></script>
+  <script type="module" src="./js/main.js?v=10"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-import {scan} from './markings.js?v=8';
+import {scan} from './markings.js?v=10';
 import * as T from '../vendor/three.module.min.js';
 
 const V=T.Vector3, pi=Math.PI, {sin,cos,abs,pow,max,min}=Math;
@@ -625,8 +625,9 @@ async function makeBody(root,cfg,base){
  const contact=Array.from({length:4},()=>shadow(root,.588,.794,.93));
  const stride=new Float32Array(4),lift=new Float32Array(4);
  const delta=new Float32Array(count*3);
- let lastSit=-1,lastNap=-1,lastBow=-1;
+ let lastSit=-1,lastNap=-1,lastBow=-1,bodyFrame=0;
  return ({rest:sit,step,pace,reach,nap,look,bob,breathing,bow,lounge})=>{
+  bodyFrame++;
   for(let k=0;k<4;k++){
    const front=k<2,s=k%2?1:-1;
    const phase=step+(s>0?pi:0)+(front?0:pi*.86);
@@ -649,7 +650,9 @@ async function makeBody(root,cfg,base){
    delta[k]=dx;delta[k+1]=pos.getY(i)-vertices[k+1];delta[k+2]=dz;
   }
   pos.needsUpdate=true;
-  const recalc=abs(sit-lastSit)+abs(nap-lastNap)+abs(bow-lastBow)>.036||pace>.12||reach>.09;
+  const poseJump=abs(sit-lastSit)+abs(nap-lastNap)+abs(bow-lastBow)>.036;
+  // 120fps 高刷优化：顶点坐标每帧 120Hz 满速平滑插值，高开销整网法线重算在连续奔跑时隔帧执行，省下 50% CPU 耗时
+  const recalc=poseJump||((pace>.12||reach>.09)&&(bodyFrame&1)===0);
   if(recalc){geo.computeVertexNormals();lastSit=sit;lastNap=nap;lastBow=bow}
   for(let i=0;i<total;i++){
    const id=anchor[i]*3;
@@ -681,20 +684,27 @@ function makeTail(root,tailFurCount=4900){
  const tail=put(root,new T.Mesh(geo,furMat));tail.userData.painted=true;tail.name="Tail";
  const trailShadow=shadow(root,.604,1.887,.72);trailShadow.rotation.z=.205;
  trailShadow.position.set(.316,.003,-2.33);
- const hair=new T.BufferGeometry(),n=tailFurCount,filaments=new Float32Array(n*9),tones=[],anchors=[],rnd=localRandom();
+ const hair=new T.BufferGeometry(),n=tailFurCount,filaments=new Float32Array(n*9),tones=[],anchors=new Uint32Array(n),rnd=localRandom();
+ const uArr=new Float32Array(n),vArr=new Float32Array(n),lenArr=new Float32Array(n);
+ const initRand=localRandom();
  for(let i=0;i<n;i++){
   const k=Math.floor(rnd()*N*S);
-  anchors.push(k);
+  anchors[i]=k;
+  uArr[i]=initRand();
+  vArr[i]=initRand();
+  lenArr[i]=.017+.022*initRand();
   const c=new T.Color().fromBufferAttribute(geo.attributes.color,k).multiplyScalar(.84+rnd()*.32);
   for(let j=0;j<3;j++)tones.push(...c.toArray());
  }
  hair.setAttribute('position',new T.BufferAttribute(filaments,3));
  hair.setAttribute('color',new T.Float32BufferAttribute(tones,3));
- hair.setAttribute('normal',new T.Float32BufferAttribute(new Float32Array(n*9),3));
+ hair.setAttribute('normal',new T.BufferAttribute(new Float32Array(n*9),3));
  const tufts=put(tail,new T.Mesh(hair,furMat));tufts.frustumCulled=false;tufts.userData.fur=true;tail.frustumCulled=false;
  const axis=new V(1,0,0),normal=new V(),side=new V(),vertex=new V();
  const control=Array.from({length:7},()=>new V()),path=new T.CatmullRomCurve3(control);
+ let tailFrame=0;
  return (t,sit,nap,rush)=>{
+  tailFrame++;
   const curl=sin(t*(1.55+rush*1.6))*(.086+.155*rush),rise=(1-sit)*(1-nap),restSide=1-rise;
   // 站立与奔跑 (rise -> 1) 时 x 严格归中并从脊柱优雅昂起轻摆；趴卧休息 (restSide -> 1) 时自然盘绕身侧
   control[0].set(.018*restSide,.615+.68*rise,-1.622);
@@ -718,25 +728,35 @@ function makeTail(root,tailFurCount=4900){
     vertex.copy(p).addScaledVector(side,r*cos(a)).addScaledVector(normal,r*sin(a)).toArray(pts,(i*S+j)*3);
    }
   }
-  geo.attributes.position.needsUpdate=true;geo.computeVertexNormals();
+  geo.attributes.position.needsUpdate=true;
+  const recalcTail=(tailFrame&1)===1;
+  if(recalcTail||!geo.attributes.normal)geo.computeVertexNormals();
   trailShadow.visible=sit-nap>.7;
   const f=hair.attributes;
-  const random=localRandom();
+  const posArr=geo.attributes.position.array,normArr=geo.attributes.normal.array,fNorm=f.normal.array;
+  // 零对象分配纯标量快速尾毛蒙皮，助力 120fps 满血帧率
   for(let i=0;i<n;i++){
    const k=anchors[i],next=k%S===S-1?k-S+1:k+1;
-   const u=random(),v=random();
-   normal.fromBufferAttribute(geo.attributes.normal,k);
-   vertex.fromBufferAttribute(geo.attributes.position,k);
-   side.fromBufferAttribute(geo.attributes.position,next).sub(vertex);
-   axis.fromBufferAttribute(geo.attributes.position,k+S).sub(vertex);
-   vertex.addScaledVector(axis,v).addScaledVector(side,u);
-   for(let j=0;j<3;j++){
-    if(j===1)vertex.addScaledVector(side,.21);
-    if(j===2)vertex.addScaledVector(normal,.017+.022*random()).addScaledVector(axis,1);
-    vertex.toArray(filaments,(3*i+j)*3);normal.toArray(f.normal.array,(i*3+j)*3);
+   const k3=k*3,n3=next*3,ks3=(k+S)*3;
+   const u=uArr[i],v=vArr[i],hl=lenArr[i];
+   const nx=normArr[k3],ny=normArr[k3+1],nz=normArr[k3+2];
+   const px=posArr[k3],py=posArr[k3+1],pz=posArr[k3+2];
+   const sx=posArr[n3]-px,sy=posArr[n3+1]-py,sz=posArr[n3+2]-pz;
+   const ax=posArr[ks3]-px,ay=posArr[ks3+1]-py,az=posArr[ks3+2]-pz;
+   let vx=px+ax*v+sx*u,vy=py+ay*v+sy*u,vz=pz+az*v+sz*u;
+   const b0=i*9;
+   filaments[b0]=vx;filaments[b0+1]=vy;filaments[b0+2]=vz;
+   vx+=sx*.21;vy+=sy*.21;vz+=sz*.21;
+   filaments[b0+3]=vx;filaments[b0+4]=vy;filaments[b0+5]=vz;
+   filaments[b0+6]=vx+nx*hl+ax;filaments[b0+7]=vy+ny*hl+ay;filaments[b0+8]=vz+nz*hl+az;
+   if(recalcTail){
+    fNorm[b0]=fNorm[b0+3]=fNorm[b0+6]=nx;
+    fNorm[b0+1]=fNorm[b0+4]=fNorm[b0+7]=ny;
+    fNorm[b0+2]=fNorm[b0+5]=fNorm[b0+8]=nz;
    }
   }
-  f.position.needsUpdate=true;f.normal.needsUpdate=true;
+  f.position.needsUpdate=true;
+  if(recalcTail)f.normal.needsUpdate=true;
  };
 }
 const nextFrame=()=>new Promise(r=>setTimeout(r,0));

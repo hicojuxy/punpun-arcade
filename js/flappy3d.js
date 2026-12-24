@@ -2,7 +2,7 @@
 // 真猫胖胖佩戴轻巧黄铜竹蜻蜓飞跃波浪大海、灯塔群岛与海港航标柱
 
 import * as T from './vendor/three.module.min.js';
-import { sound } from './audio.js?v=8';
+import { sound } from './audio.js?v=10';
 import {
   PALETTE,
   addBall,
@@ -25,7 +25,7 @@ import {
   createSeagullFlock,
   createSunlitMotes,
   grp,
-} from './islandArt.js?v=8';
+} from './islandArt.js?v=10';
 
 const FLOOR_Y = -4.2;
 const CEIL_Y = 5.2;
@@ -499,11 +499,12 @@ export class Flappy3DWorld {
     if (this.ringBoostTimer > 0) this.ringBoostTimer = Math.max(0, this.ringBoostTimer - dt);
     if (this.magnetTimer > 0) this.magnetTimer = Math.max(0, this.magnetTimer - dt);
 
-    // 相机从开屏肖像机位丝滑拉远到横版海湾飞行全景机位！
+    // 相机从开屏肖像机位丝滑拉远到横版海湾飞行全景机位（120fps 帧率无关指数插值）！
     const playCam = this._positionPlayCamera();
-    this.camera.position.x += (playCam.x - this.camera.position.x) * Math.min(1, dt * 5.5);
-    this.camera.position.y += (playCam.y - this.camera.position.y) * Math.min(1, dt * 5.5);
-    this.camera.position.z += (playCam.z - this.camera.position.z) * Math.min(1, dt * 5.5);
+    const camEase = 1 - Math.exp(-5.8 * dt);
+    this.camera.position.x += (playCam.x - this.camera.position.x) * camEase;
+    this.camera.position.y += (playCam.y - this.camera.position.y) * camEase;
+    this.camera.position.z += (playCam.z - this.camera.position.z) * camEase;
     this.camera.lookAt(playCam.x, 0.25, 0);
 
     // 飞行速度同样从容起步、随分数温和递进（钻过金色风环获得轻快顺风滑翔提速）
@@ -553,7 +554,7 @@ export class Flappy3DWorld {
     if (this.boostPipesLeft > 0) {
       const nextP = this.pipes.find((p) => !p.passed && p.mesh.position.x > CAT_X - 0.8);
       const aimY = nextP ? nextP.gapY : 0.4;
-      this.catY += (aimY - this.catY) * Math.min(1, dt * 11);
+      this.catY += (aimY - this.catY) * (1 - Math.exp(-12 * dt));
       this.catVy = 0;
       this.pitchAngle = 0;
     } else {
@@ -569,15 +570,15 @@ export class Flappy3DWorld {
         if (this.catVy > 0) this.catVy = 0;
       }
       const targetPitch = this.catVy > -1.2 ? 0.22 : Math.max(-0.55, (this.catVy / 12) * 0.55);
-      this.pitchAngle += (targetPitch - this.pitchAngle) * Math.min(1, dt * 10);
+      this.pitchAngle += (targetPitch - this.pitchAngle) * (1 - Math.exp(-11 * dt));
     }
 
     this.flapPulse = Math.max(0, this.flapPulse - dt * 3.2);
 
-    this.actor.pivot.position.x += (CAT_X - this.actor.pivot.position.x) * Math.min(1, dt * 7);
+    this.actor.pivot.position.x += (CAT_X - this.actor.pivot.position.x) * (1 - Math.exp(-7.5 * dt));
     this.actor.pivot.position.y = this.catY - 0.52;
     // 朝右飞行 (+X -> rotation.y = Math.PI / 2)，并微偏镜头 16° 让真猫精致侧脸与眼神清晰可见！
-    this.actor.pivot.rotation.y += (Math.PI * 0.41 - this.actor.pivot.rotation.y) * Math.min(1, dt * 8);
+    this.actor.pivot.rotation.y += (Math.PI * 0.41 - this.actor.pivot.rotation.y) * (1 - Math.exp(-8.5 * dt));
     this.actor.poseOffset.rotation.x = -this.pitchAngle;
     this.actor.pivot.visible =
       this.invincibleTimer <= 0 || Math.floor(this.elapsed * 18) % 2 === 0;
@@ -637,7 +638,7 @@ export class Flappy3DWorld {
       }
 
       if (wr.passed) {
-        wr.mesh.scale.multiplyScalar(Math.max(0.05, 1 - dt * 5));
+        wr.mesh.scale.multiplyScalar(Math.pow(0.05, dt * 1.8));
       } else if (!wr.missed && wr.mesh.position.x < CAT_X - 1.2) {
         wr.missed = true;
         if (this.ringMultiplier > 1) {
@@ -712,8 +713,9 @@ export class Flappy3DWorld {
       const it = this.items[i];
       it.mesh.position.x -= dx;
       if (this.magnetTimer > 0 && (it.kind === 'fish' || it.kind === 'koi') && Math.abs(it.mesh.position.x - CAT_X) < 6.8) {
-        it.mesh.position.x += (CAT_X - it.mesh.position.x) * Math.min(1, dt * 11);
-        it.baseY += (this.catY - it.baseY) * Math.min(1, dt * 11);
+        const pull = 1 - Math.exp(-12 * dt);
+        it.mesh.position.x += (CAT_X - it.mesh.position.x) * pull;
+        it.baseY += (this.catY - it.baseY) * pull;
       }
       it.mesh.position.y = it.baseY + Math.sin(this.elapsed * 4 + i) * 0.2;
       it.mesh.rotation.y += dt * 2.8;

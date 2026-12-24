@@ -170,6 +170,11 @@ kbd {
   font-size: 14px;
 }
 
+.tool-btn.is-high-fps {
+  background: #ffe8a3;
+  color: var(--ink);
+}
+
 /* ============ 海报级开屏主界面（参考《胖胖点灯》左侧留白排版，右侧展现真猫胖胖微距肖像） ============ */
 .poster-screen {
   position: fixed;

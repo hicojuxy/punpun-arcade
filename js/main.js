@@ -1,23 +1,24 @@
 // 胖胖海滨跑酷 & 晴空飞跃 — 真猫胖胖多档加载调度、电影级后处理画质系统、移动端零崩溃守护与明信片导出总控
 
 import * as T from './vendor/three.module.min.js';
-import { COSMETICS, MEDALS, QUEST_POOL } from './config.js?v=9';
-import { sound } from './audio.js?v=9';
+import { COSMETICS, MEDALS, QUEST_POOL } from './config.js?v=10';
+import { sound } from './audio.js?v=10';
 import {
   IslandPostPipeline,
   QUALITY_ORDER,
   QUALITY_TIERS,
   detectOptimalQuality,
   isMobileDevice,
-} from './postfx.js?v=9';
-import { RealPunpunActor } from './realcat/actor.js?v=9';
-import { Runner3DWorld } from './runner3d.js?v=9';
-import { Flappy3DWorld } from './flappy3d.js?v=9';
+} from './postfx.js?v=10';
+import { RealPunpunActor } from './realcat/actor.js?v=10';
+import { Runner3DWorld } from './runner3d.js?v=10';
+import { Flappy3DWorld } from './flappy3d.js?v=10';
 
 const STORAGE = {
   BEST_FLAP: 'punpun_arcade_best_flap_v1',
   BEST_RUN: 'punpun_arcade_best_run_v1',
   QUALITY: 'punpun_arcade_quality_v1',
+  FPS_TARGET: 'punpun_arcade_fps_target_v1',
   FISH_BANK: 'punpun_arcade_fish_bank_v1',
   COSMETICS_UNLOCKED: 'punpun_arcade_cosmetics_v1',
   COSMETIC_EQUIPPED: 'punpun_arcade_equipped_v1',
@@ -109,6 +110,9 @@ class PunpunIslandArcade {
     const savedQ = safeGet(STORAGE.QUALITY, '');
     this.userPinnedQuality = Boolean(savedQ && QUALITY_TIERS[savedQ]);
     this.qualityId = this.userPinnedQuality ? savedQ : detectOptimalQuality(this.renderer);
+    // 默认开启 120 帧极速高刷模式（支持切换 120 / 60）
+    this.targetFps = parseInt(safeGet(STORAGE.FPS_TARGET, '120'), 10) === 60 ? 60 : 120;
+    this.liveFps = this.targetFps;
     this.dynamicDprScale = 1.0;
     this.fpsAccum = 0;
     this.fpsFrames = 0;
@@ -132,6 +136,7 @@ class PunpunIslandArcade {
     this._bootCharacter();
 
     this.lastTime = performance.now();
+    this.lastPacedTime = this.lastTime;
     requestAnimationFrame((t) => this.loop(t));
   }
 
@@ -225,6 +230,28 @@ class PunpunIslandArcade {
     document.querySelectorAll('.q-pill[data-q]').forEach((pill) => {
       pill.classList.toggle('is-active', pill.getAttribute('data-q') === this.qualityId);
     });
+    document.querySelectorAll('.js-btn-fps').forEach((btn) => {
+      btn.textContent = `${this.targetFps === 120 ? '⚡' : '🔋'} ${this.targetFps}帧`;
+      btn.classList.toggle('is-high-fps', this.targetFps === 120);
+    });
+    document.querySelectorAll('.fps-pill[data-fps]').forEach((pill) => {
+      pill.classList.toggle('is-active', Number(pill.getAttribute('data-fps')) === this.targetFps);
+    });
+  }
+
+  setTargetFps(fps, notify = true) {
+    this.targetFps = fps === 60 ? 60 : 120;
+    safeSet(STORAGE.FPS_TARGET, String(this.targetFps));
+    this.dynamicDprScale = 1.0;
+    this.handleResize();
+    this.syncQualityUI();
+    if (notify) {
+      this.showToast(
+        this.targetFps === 120
+          ? '⚡ 已开启 120帧 极速高刷模式（高刷屏满血丝滑）'
+          : '🔋 已切换为 60帧 均衡省电模式'
+      );
+    }
   }
 
   handleResize() {
@@ -232,8 +259,9 @@ class PunpunIslandArcade {
     const h = Math.max(1, window.innerHeight);
     const cfg = QUALITY_TIERS[this.qualityId] || QUALITY_TIERS.mid;
 
-    // 限制总像素上限（移动端不超过 ~220 万像素，桌面不超过 ~520 万像素），彻底杜绝 3x/4x 超高分屏爆显存
-    const maxPixels = this.isMobile ? 2250000 : 5200000;
+    // 120帧 高刷模式下适度收紧超高分屏冗余过采样像素预算，确保 GPU 填充率充裕跑满 120fps！
+    const baseMaxPx = this.isMobile ? 2250000 : 5200000;
+    const maxPixels = this.targetFps === 120 ? Math.round(baseMaxPx * 0.82) : baseMaxPx;
     const areaCap = Math.sqrt(maxPixels / (w * h));
     const dpr = Math.max(
       0.85,
@@ -508,6 +536,20 @@ class PunpunIslandArcade {
 
     document.querySelectorAll('.js-btn-quality').forEach((btn) => {
       btn.addEventListener('click', () => this.cycleQuality());
+    });
+
+    document.querySelectorAll('.js-btn-fps').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playClick();
+        this.setTargetFps(this.targetFps === 120 ? 60 : 120, true);
+      });
+    });
+
+    document.querySelectorAll('.fps-pill[data-fps]').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        sound.playClick();
+        this.setTargetFps(Number(pill.getAttribute('data-fps')) || 120, true);
+      });
     });
 
     document.querySelectorAll('.q-pill[data-q]').forEach((pill) => {
@@ -802,8 +844,8 @@ class PunpunIslandArcade {
 
     document.querySelector('.js-poster-title').textContent = isRun ? '胖胖跑酷' : '飞天大胖胖';
     document.querySelector('.js-poster-desc').textContent = isRun
-      ? '慢跑出发随分提速！踩海滩太阳伞直冲云端吃大锦鲤、顺斜坡登顶叮叮车，集满冲浪板按 E 开启「破障巨冲」撞飞一切路障！'
-      : '佩戴黄铜竹蜻蜓飞越灯塔群岛！钻过金色海风环叠升 x4 暴击倍率，乘七彩海泡泡暖洋流升空，解锁 6 款真猫 3D 装扮。';
+      ? '120帧丝滑起步随分提速！平地起跳直接跃上迎面飞驰的运动列车顶、穿越海岬岩洞隧道、踩太阳伞冲云端吃大锦鲤，按 E 破障巨冲！'
+      : '120帧晴空滑翔飞越灯塔群岛！钻过金色海风环叠升 x4 暴击倍率，乘七彩海泡泡暖洋流升空，解锁 6 款真猫 3D 装扮。';
 
     const startBtn = document.getElementById('startBtn');
     if (this.actor.ready) {
@@ -973,11 +1015,19 @@ class PunpunIslandArcade {
   }
 
   loop(now) {
+    requestAnimationFrame((t) => this.loop(t));
+
     if (document.hidden) {
       this.lastTime = now;
-      requestAnimationFrame((t) => this.loop(t));
+      this.lastPacedTime = now;
       return;
     }
+
+    // 120帧 极速高刷直通 (兼容 120Hz ProMotion / 高刷显示器) & 60帧 精确相位节流
+    const minInterval = this.targetFps === 60 ? 1000 / 61.5 : 1000 / 124;
+    const sincePaced = now - this.lastPacedTime;
+    if (sincePaced < minInterval) return;
+    this.lastPacedTime = now - (sincePaced % minInterval);
 
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
@@ -986,16 +1036,17 @@ class PunpunIslandArcade {
     const w = this.activeWorld;
     const prevScore = w.score;
 
-    // 自动帧率守护：游玩期间若移动设备帧率持续偏低，自动微调内部像素倍率保障 60fps 流畅手感
-    if (w.state === 'playing' && !this.userPinnedQuality && rawDt < 0.25) {
+    // 实时帧率监测与 120fps / 60fps 自适应分辨率守护
+    if (rawDt > 0 && rawDt < 0.25) {
       this.fpsAccum += rawDt;
       this.fpsFrames++;
-      if (this.fpsAccum >= 2.4) {
-        const avgFps = this.fpsFrames / this.fpsAccum;
+      if (this.fpsAccum >= 1.2) {
+        this.liveFps = Math.round(this.fpsFrames / this.fpsAccum);
         this.fpsAccum = 0;
         this.fpsFrames = 0;
-        if (avgFps < 35 && this.dynamicDprScale > 0.72) {
-          this.dynamicDprScale = Math.max(0.7, this.dynamicDprScale - 0.14);
+        const lowThreshold = this.targetFps === 120 ? 82 : 42;
+        if (w.state === 'playing' && !this.userPinnedQuality && this.liveFps < lowThreshold && this.dynamicDprScale > 0.72) {
+          this.dynamicDprScale = Math.max(0.7, this.dynamicDprScale - 0.12);
           this.handleResize();
         }
       }
@@ -1015,8 +1066,6 @@ class PunpunIslandArcade {
 
     this.postfx.updateAtmosphere(w.camera, w.sunWorldPos, w.nightLevel || 0);
     this.postfx.render(w.scene, w.camera);
-
-    requestAnimationFrame((t) => this.loop(t));
   }
 
   exportPostcard() {

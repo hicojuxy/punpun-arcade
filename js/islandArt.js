@@ -973,3 +973,115 @@ export function buildStarfishMagnet() {
   g.add(bubble);
   return g;
 }
+
+// ============ 8. 海滨跑酷专属：宏伟立体「海岬礁石山洞隧道」与洞内石柱拱门 ============
+
+export const sharedTunnelLampGlow = new T.MeshStandardMaterial({
+  color: 0xffefc2,
+  emissive: 0xffa62b,
+  emissiveIntensity: 1.65,
+  roughness: 0.25,
+});
+
+export const sharedCrystalGlow = new T.MeshStandardMaterial({
+  color: 0x9ef6ff,
+  emissive: 0x2ec4b6,
+  emissiveIntensity: 1.15,
+  roughness: 0.2,
+});
+
+export function buildCoastalTunnel(length = 44) {
+  const g = new T.Group();
+  const halfL = length / 2;
+  const clearW = 4.48; // 隧道内侧左右净半宽（覆盖三条铁轨 ±4.2m）
+  const ceilH = 5.95;  // 隧道内拱顶净高（足够在 2.22m 运动列车车顶上自由起跳不碰头！）
+
+  // 1. 左右封闭式厚重礁石山壁 + 顶部山脊岩层与翠绿山顶草甸
+  [-1, 1].forEach((s) => {
+    addBox(g, 0x5c6f73, s * (clearW + 1.8), ceilH * 0.52, 0, 3.6, ceilH + 0.6, length, false);
+    // 外侧自然隆起的多面体海岬礁石山坡
+    for (let k = 0; k < 5; k++) {
+      const rz = -halfL + (k + 0.5) * (length / 5);
+      addBall(
+        g,
+        k % 2 ? PALETTE.rock : PALETTE.rockLight,
+        s * (clearW + 3.6 + (k % 2) * 0.8),
+        2.4 + (k % 3) * 0.7,
+        rz,
+        2.8,
+        3.1 + (k % 2) * 0.8,
+        4.8,
+        0,
+        false
+      );
+    }
+  });
+
+  // 幽深岩洞内侧天花板与上方翠绿草坡山脊顶盖
+  addBox(g, 0x48585c, 0, ceilH + 0.75, 0, (clearW + 3.6) * 2, 1.5, length, false);
+  addBox(g, PALETTE.grassA, 0, ceilH + 1.65, 0, (clearW + 3.1) * 2, 0.45, length - 1.2, false);
+  addBox(g, PALETTE.grassB, 0, ceilH + 1.95, 0, (clearW + 1.6) * 2, 0.32, length - 3.6, false);
+
+  // 山洞顶部点缀童话松树与暖秋圆树，远远望去是一座真实的绿林海岬山岭！
+  [
+    [-5.2, halfL - 5.5, 0, 1.15],
+    [5.4, halfL - 7.5, 2, 1.2],
+    [-4.8, -halfL + 6.5, 1, 1.1],
+    [5.1, -halfL + 5.5, 0, 1.25],
+  ].forEach(([tx, tz, tKind, tScale]) => {
+    const tr = buildIslandTree(g, tKind, tScale);
+    tr.position.set(tx, ceilH + 2.05, tz);
+  });
+
+  // 2. 进洞口 (+halfL) 与出洞口 (-halfL) 精致红砖暖石圆拱门楼
+  [halfL, -halfL].forEach((pz, idx) => {
+    const dir = idx === 0 ? 1 : -1;
+    [-1, 1].forEach((s) => {
+      // 洞口两侧红砖海港门柱垛
+      addBox(g, PALETTE.tile, s * (clearW + 0.55), 3.25, pz, 1.35, 6.5, 1.5, true);
+      addBox(g, PALETTE.cream, s * (clearW + 0.55), 6.55, pz, 1.52, 0.28, 1.66, false);
+      // 洞口迎宾暖光壁灯
+      addBox(g, PALETTE.ink, s * (clearW - 0.12), 4.15, pz + dir * 0.65, 0.22, 0.12, 0.45, false);
+      addBall(g, sharedTunnelLampGlow, s * (clearW - 0.18), 3.92, pz + dir * 0.82, 0.24, 0.28, 0.24, 1, false);
+    });
+    // 门楼拱顶阶梯横楣与海港蓝底金边铭牌
+    addBox(g, PALETTE.tile, 0, ceilH + 0.45, pz, (clearW + 1.2) * 2, 1.1, 1.56, true);
+    addBox(g, PALETTE.cream, 0, ceilH - 0.12, pz, clearW * 2 + 0.4, 0.22, 1.62, false);
+    // 两侧斜拱角托
+    [-1, 1].forEach((s) => {
+      const haunch = addBox(g, PALETTE.wood, s * (clearW - 0.45), ceilH - 0.55, pz, 1.15, 0.9, 1.42, false);
+      haunch.rotation.z = s * 0.52;
+    });
+    addBox(g, PALETTE.blue, 0, ceilH + 0.52, pz + dir * 0.8, 3.6, 0.72, 0.12, false);
+    addBox(g, PALETTE.honey, 0, ceilH + 0.52, pz + dir * 0.86, 3.2, 0.42, 0.06, false);
+  });
+
+  // 3. 山洞内部原木加固拱肋、发光航海矿道壁灯与海蓝萤石簇
+  const ribStep = 7.2;
+  for (let rz = -halfL + 5.5; rz <= halfL - 5.5; rz += ribStep) {
+    [-1, 1].forEach((s) => {
+      addBox(g, PALETTE.wood, s * (clearW - 0.14), ceilH * 0.5, rz, 0.32, ceilH, 0.42, false);
+      const brace = addBox(g, PALETTE.wood, s * (clearW - 0.62), ceilH - 0.52, rz, 1.2, 0.28, 0.38, false);
+      brace.rotation.z = s * 0.48;
+      // 洞壁发光暖琥珀风灯
+      addBall(g, sharedTunnelLampGlow, s * (clearW - 0.38), 3.45, rz, 0.22, 0.26, 0.22, 1, false);
+    });
+    addBox(g, PALETTE.wood, 0, ceilH - 0.12, rz, clearW * 2, 0.28, 0.42, false);
+    // 洞顶微光海蓝萤石小钟乳石
+    const cx = ((Math.round(rz * 10) % 3) - 1) * 1.8;
+    addCyl(g, sharedCrystalGlow, cx, ceilH - 0.42, rz + 2.2, 0.18, 0.02, 0.65, 5, false);
+  }
+
+  return g;
+}
+
+// 山洞内部车道间复古石砌分道挡柱（引导玩家变道或跳上迎面驶出山洞的列车）
+export function buildTunnelStonePillar() {
+  const g = new T.Group();
+  addBox(g, PALETTE.rockLight, 0, 0.25, 0, 1.68, 0.5, 1.25);
+  addBox(g, 0x627579, 0, 2.2, 0, 1.44, 3.5, 1.05);
+  addBox(g, PALETTE.tile, 0, 1.45, 0.54, 1.32, 0.36, 0.06, false);
+  addBox(g, PALETTE.honey, 0, 1.45, 0.56, 0.96, 0.16, 0.06, false);
+  addBall(g, sharedTunnelLampGlow, 0, 2.55, 0.56, 0.16, 0.18, 0.12, 0, false);
+  return g;
+}

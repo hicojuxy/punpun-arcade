@@ -2,8 +2,8 @@
 // 复用 handoff/pangpang-3d 分支的实拍深度雕塑头骨、markings 采样毛色、body.bin 连续蒙皮四肢与 fleece 绒毛着色器
 
 import * as T from '../vendor/three.module.min.js';
-import { createCat } from './model.js?v=8';
-import { groomSurfaces } from './fleece.js?v=8';
+import { createCat } from './model.js?v=10';
+import { groomSurfaces } from './fleece.js?v=10';
 
 export const CAT_SCALE = 0.56;
 

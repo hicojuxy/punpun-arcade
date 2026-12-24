@@ -2,7 +2,7 @@
 // 真猫胖胖四足步态蒙皮 + 慢速起步随分数平滑渐进提速 + 波浪泡沫大海与灯塔风车绘本海岸
 
 import * as T from './vendor/three.module.min.js';
-import { sound } from './audio.js?v=8';
+import { sound } from './audio.js?v=10';
 import {
   PALETTE,
   addBall,
@@ -10,6 +10,7 @@ import {
   addCyl,
   applyDayCycle,
   buildBeachUmbrellaPad,
+  buildCoastalTunnel,
   buildGoldenFish,
   buildGrandLighthouse,
   buildIslandCottage,
@@ -21,6 +22,7 @@ import {
   buildMoonlightCan,
   buildPalmTree,
   buildSpeedBoostPad,
+  buildTunnelStonePillar,
   createAtmosphericSky,
   createChunkGrassPatch,
   createCoastalSea,
@@ -28,14 +30,17 @@ import {
   createSunlitMotes,
   grp,
   sharedLampGlow,
+  sharedTunnelLampGlow,
   sharedWindowGlass,
   updateWindGrassTime,
-} from './islandArt.js?v=8';
+} from './islandArt.js?v=10';
 
 const LANES = [-2.35, 0, 2.35];
-const TRAM_H = 2.65;
+// 黄金跑酷列车高度 (2.22m)：配合 14.4 起跳初速（最高跳 3.14m），支持像《地铁跑酷》一样直接平地跳上迎面飞驰的运动列车车顶！
+const TRAM_H = 2.22;
 const TRAM_LEN = 11.2;
-const RAMP_LEN = 4.8;
+const RAMP_LEN = 4.6;
+const TUNNEL_LEN = 44;
 
 // 速度曲线：慢速从容起步 (10.5 m/s)，严格随着分数增加越来越快，渐近至 31.5 m/s
 const START_SPEED = 10.5;
@@ -60,10 +65,11 @@ export class Runner3DWorld {
     this.seagulls = createSeagullFlock(this.scene, 7, { x: -16, y: 10.5, z: -46 }, 16);
     this.motes = createSunlitMotes(this.scene, 80, { x: 20, y: 7.5, z: 46 });
 
+    this.tunnelGroup = new T.Group();
     this.obstacleGroup = new T.Group();
     this.itemGroup = new T.Group();
     this.fxGroup = new T.Group();
-    this.scene.add(this.obstacleGroup, this.itemGroup, this.fxGroup);
+    this.scene.add(this.tunnelGroup, this.obstacleGroup, this.itemGroup, this.fxGroup);
 
     this.gaze = { x: 0, y: 0 };
     this.reset();
@@ -299,6 +305,8 @@ export class Runner3DWorld {
     this.runStep = 0;
     this.waveDist = 0;
     this.waveIndex = 0;
+    this.nextTunnelWave = 3; // 首座海岬山洞隧道在第 3 波即震撼登场！
+    this.tunnelBlend = 0;
 
     this.laneIdx = 1;
     this.posX = 0;
@@ -322,10 +330,12 @@ export class Runner3DWorld {
     this.invincibleTimer = 0;
     this.camShake = 0;
 
+    while (this.tunnelGroup.children.length) this.tunnelGroup.remove(this.tunnelGroup.children[0]);
     while (this.obstacleGroup.children.length) this.obstacleGroup.remove(this.obstacleGroup.children[0]);
     while (this.itemGroup.children.length) this.itemGroup.remove(this.itemGroup.children[0]);
     while (this.fxGroup.children.length) this.fxGroup.remove(this.fxGroup.children[0]);
 
+    this.tunnels = [];
     this.obstacles = [];
     this.smashedObstacles = [];
     this.pads = [];
@@ -370,11 +380,12 @@ export class Runner3DWorld {
       this.actor.triggerMeow(0.75);
       sound.playRealMeow(0.65, 1.04);
 
-      // 起跑段留出宽敞舒适的 28 米慢跑适应区，摆一排引导小鱼干
+      // 起跑段留出宽敞舒适的适应区：第 1 波矮箱热身 -> 第 2 波迎面运动列车（可平地直接跳上车顶！）-> 第 3 波海岬大山洞隧道！
       this._spawnFishLine(1, -12, 5, 0.55);
-      this._spawnWave(-34);
-      this._spawnWave(-62);
-      this._spawnWave(-90);
+      this._spawnWave(-32);
+      this._spawnWave(-60);
+      this._spawnWave(-92);
+      this.waveDist = 52;
       return true;
     }
     if (this.state === 'paused') {
@@ -403,8 +414,9 @@ export class Runner3DWorld {
     if (this.state !== 'playing') return;
     if (justStarted) return;
 
-    if (this.posY <= this.groundY + 0.2) {
-      this.vy = 12.8;
+    if (this.posY <= this.groundY + 0.24) {
+      // 充沛高挑的起跳初速 (14.4 m/s -> 峰值 3.14m)，可直接平地跃上迎面飞驰的运动列车车顶或在列车顶之间连跳！
+      this.vy = 14.4;
       this.isJumping = true;
       this.slideTimer = 0;
       sound.playJump();
@@ -443,31 +455,66 @@ export class Runner3DWorld {
     return true;
   }
 
-  // ============ 海滨特色障碍波次生成（前期宽松平缓，随分数逐步丰富） ============
+  // ============ 海滨特色障碍、迎面可跳顶运动列车与海岬山洞隧道生成 ============
   _spawnWave(zCenter) {
     this.waveIndex++;
     const lanes = [0, 1, 2];
     const safeLane = lanes[Math.floor(Math.random() * 3)];
 
-    // 每隔 3 波生成一列带木栈登顶斜坡的「胖胖号」海滨观光叮叮车！
-    const roofTramWave = this.waveIndex >= 2 && this.waveIndex % 3 === 0;
+    // 专属大场景波次：宏伟立体「海岬礁石山洞隧道」+ 从山洞深处迎面开出的探照灯运动列车！
+    if (this.waveIndex === this.nextTunnelWave) {
+      this.nextTunnelWave += 5;
+      this._spawnTunnelSection(zCenter - 12);
+      this.waveDist += 26; // 为 44 米长山洞留出前后舒展衔接空间
+      return;
+    }
+
+    // 运动列车编组：从第 2 波起即可遇到带斜坡或无斜坡（可直接平地起跳登顶！）的迎面运动列车
+    const roofTramWave = this.waveIndex >= 2 && this.waveIndex % 3 === 1;
+    const movingConvoyWave = this.waveIndex >= 2 && this.waveIndex % 3 === 2;
 
     if (roofTramWave) {
-      this._buildCoastalTram(safeLane, zCenter, true, false);
-      this._spawnFishLine(safeLane, zCenter + 4.2, 5, TRAM_H + 0.55);
+      const rampMoving = this.waveIndex >= 4 && Math.random() < 0.48;
+      const tramSpd = this._buildCoastalTram(safeLane, zCenter, true, rampMoving);
+      this._spawnFishLine(safeLane, zCenter + 4.2, 5, TRAM_H + 0.55, tramSpd);
 
       for (const l of lanes) {
         if (l === safeLane) continue;
-        if (Math.random() < 0.55) {
-          const moving = this.score >= 350 && Math.random() < 0.3;
-          this._buildCoastalTram(l, zCenter - 1.5, false, moving);
+        if (Math.random() < 0.65) {
+          const moving = Math.random() < 0.68;
+          const s2 = this._buildCoastalTram(l, zCenter - 3.5, false, moving);
+          if (moving) {
+            this._spawnFishLine(l, zCenter + 0.5, 4, TRAM_H + 0.55, s2);
+            this._addKoiItem(l, TRAM_H + 0.65, zCenter - 7.5, true, s2);
+          }
         } else if (Math.random() < 0.7) {
           this._buildCargoCrateHurdle(l, zCenter);
         }
       }
+    } else if (movingConvoyWave) {
+      // 经典《地铁跑酷》迎面飞驰运动列车接力阵：可直接平地起跳跳上飞驰的运动列车车顶吃鱼干与大锦鲤！
+      const trainLaneA = (safeLane + 1) % 3;
+      const trainLaneB = (safeLane + 2) % 3;
+      const spdA = this._buildCoastalTram(trainLaneA, zCenter + 2.0, false, true);
+      this._spawnFishArcOnTrain(trainLaneA, zCenter + 2.0, spdA);
+
+      if (Math.random() < 0.72) {
+        const spdB = this._buildCoastalTram(trainLaneB, zCenter - 11.5, Math.random() < 0.35, true);
+        this._spawnFishLine(trainLaneB, zCenter - 7.5, 4, TRAM_H + 0.55, spdB);
+        this._addKoiItem(LANES[trainLaneB], TRAM_H + 0.65, zCenter - 15.5, false, spdB);
+      } else {
+        this._buildCargoCrateHurdle(trainLaneB, zCenter);
+      }
+      // 安全车道同时提供平地鱼线或矮栏辅助跳台
+      if (Math.random() < 0.45) {
+        this._buildCargoCrateHurdle(safeLane, zCenter + 4.5);
+        this._spawnFishArc(safeLane, zCenter + 4.5, 0.55);
+      } else {
+        this._spawnFishLine(safeLane, zCenter + 3.5, 4, 0.55);
+      }
     } else {
       const safeKind =
-        this.waveIndex <= 2 ? 'open' : ['open', 'low', 'high'][Math.floor(Math.random() * 3)];
+        this.waveIndex <= 1 ? 'open' : ['open', 'low', 'high'][Math.floor(Math.random() * 3)];
 
       for (const l of lanes) {
         if (l === safeLane) {
@@ -481,15 +528,15 @@ export class Runner3DWorld {
             this._spawnFishLine(l, zCenter + 3.5, 4, 0.55);
           }
         } else {
-          // 前期（<120分）额外障碍稀疏友好，高分后密度逐步上升
-          const density = this.score < 120 ? 0.58 : 0.82;
+          const density = this.score < 100 ? 0.62 : 0.84;
           if (Math.random() > density) continue;
 
           const r = Math.random();
-          if (r < 0.44) {
-            const moving = this.score >= 350 && Math.random() < 0.28;
-            this._buildCoastalTram(l, zCenter, false, moving);
-          } else if (r < 0.74) {
+          if (r < 0.48) {
+            const moving = this.waveIndex >= 2 && Math.random() < 0.62;
+            const tSpd = this._buildCoastalTram(l, zCenter, false, moving);
+            if (moving) this._spawnFishLine(l, zCenter + 3.5, 4, TRAM_H + 0.55, tSpd);
+          } else if (r < 0.76) {
             this._buildCargoCrateHurdle(l, zCenter);
           } else {
             this._buildSignalFlagGate(l, zCenter);
@@ -556,32 +603,103 @@ export class Runner3DWorld {
     }
   }
 
-  // 「胖胖号」复古海滨木质观光有轨叮叮车 + 可选木栈登顶斜坡
+  // 生成整段海岬礁石山洞隧道 + 洞内石柱分道门 + 从山洞深处亮灯呼啸驶出的可跳顶运动列车！
+  _spawnTunnelSection(zCenter) {
+    const tunMesh = buildCoastalTunnel(TUNNEL_LEN);
+    tunMesh.position.set(0, 0, zCenter);
+    this.tunnelGroup.add(tunMesh);
+    this.tunnels.push({ mesh: tunMesh, length: TUNNEL_LEN, cleared: false });
+
+    const lanes = [0, 1, 2];
+    const trainLane = lanes[Math.floor(Math.random() * 3)];
+    const pillarLane = (trainLane + 1 + Math.floor(Math.random() * 2)) % 3;
+    const openLane = lanes.find((l) => l !== trainLane && l !== pillarLane) ?? 0;
+
+    // 1. 一列亮着探照光锥的运动列车从山洞深处迎面呼啸驶出（玩家进洞时刚好迎面相遇，可直接跳上车顶在山洞穹顶下飞驰！）
+    const tSpd = this._buildCoastalTram(trainLane, zCenter - 20, false, true);
+    this._spawnFishArcOnTrain(trainLane, zCenter - 20, tSpd);
+
+    // 2. 另一侧洞内立着复古石砌分道柱与矮货箱
+    this._buildTunnelPillarObstacle(pillarLane, zCenter + 8);
+    this._buildCargoCrateHurdle(pillarLane, zCenter - 10);
+
+    // 3. 畅通拱道铺设发光金鱼长龙与加速跳板
+    this._spawnFishLine(openLane, zCenter + 14, 7, 0.58);
+    const bMesh = buildSpeedBoostPad();
+    bMesh.position.set(LANES[openLane], 0, zCenter - 4);
+    this.itemGroup.add(bMesh);
+    this.pads.push({ mesh: bMesh, laneIdx: openLane, kind: 'boostpad', triggered: false, bounceAnim: 0 });
+    this._addKoiItem(LANES[openLane], 2.45, zCenter - 9.5);
+  }
+
+  _buildTunnelPillarObstacle(laneIdx, zCenter) {
+    const g = buildTunnelStonePillar();
+    g.position.set(LANES[laneIdx], 0, zCenter);
+    this.obstacleGroup.add(g);
+    this.obstacles.push({ mesh: g, laneIdx, kind: 'pillar', extraSpeed: 0 });
+  }
+
+  // 「胖胖号」复古海滨观光有轨叮叮车（支持迎面疾驰运动列车：旋转钢轮、双探照光锥、闪烁警示顶灯，且可直接跳上车顶！）
   _buildCoastalTram(laneIdx, zCenter, hasRamp, isMoving) {
     const g = grp(this.obstacleGroup, LANES[laneIdx], 0, zCenter);
-    const coatColor = (this.waveIndex + laneIdx) % 2 === 0 ? PALETTE.red : PALETTE.blue;
+    const coatColor = isMoving ? 0x1d78b8 : (this.waveIndex + laneIdx) % 2 === 0 ? PALETTE.red : PALETTE.blue;
+    const bodyH = TRAM_H - 0.14;
 
-    // 底部深色转向架底盘
-    addBox(g, PALETTE.ink, 0, 0.22, 0, 1.86, 0.32, TRAM_LEN - 0.3);
-    // 下半截海港主色车厢与奶油木窗带
-    addBox(g, coatColor, 0, 0.92, 0, 1.98, 1.12, TRAM_LEN);
-    addBox(g, PALETTE.wallWarm, 0, 1.88, 0, 1.94, 0.92, TRAM_LEN - 0.16);
-    // 圆润木栈车顶与顶部通风天窗木条
-    addBox(g, PALETTE.plankA, 0, TRAM_H - 0.12, 0, 2.04, 0.22, TRAM_LEN + 0.1);
-    addBox(g, PALETTE.cream, 0, TRAM_H + 0.01, 0, 1.15, 0.08, TRAM_LEN - 1.4);
+    // 底部深色转向架与 4 对可旋转铁轮
+    addBox(g, PALETTE.ink, 0, 0.2, 0, 1.84, 0.28, TRAM_LEN - 0.3);
+    const wheels = [];
+    const wheelMat = new T.MeshStandardMaterial({ color: 0x566672, roughness: 0.35, metalness: 0.65 });
+    [-3.8, -1.3, 1.3, 3.8].forEach((wz) => {
+      const axle = new T.Mesh(new T.CylinderGeometry(0.18, 0.18, 1.94, 10), wheelMat);
+      axle.rotation.z = Math.PI / 2;
+      axle.position.set(0, 0.18, wz);
+      g.add(axle);
+      wheels.push(axle);
+    });
 
-    // 车头 (+Z) 复古三格车窗、黄铜大圆灯与黑色铁排障器
+    // 下半截海港主色车厢与奶油木窗带（贴合 2.22m 黄金可跳顶高度）
+    addBox(g, coatColor, 0, 0.76, 0, 1.98, 0.88, TRAM_LEN);
+    addBox(g, PALETTE.wallWarm, 0, 1.56, 0, 1.94, 0.76, TRAM_LEN - 0.16);
+    // 圆润平整的木栈跑道车顶（方便胖胖稳稳跳上车顶奔跑！）
+    addBox(g, PALETTE.plankA, 0, TRAM_H - 0.1, 0, 2.06, 0.2, TRAM_LEN + 0.12);
+    addBox(g, isMoving ? PALETTE.honey : PALETTE.cream, 0, TRAM_H + 0.01, 0, 1.24, 0.06, TRAM_LEN - 1.2);
+
+    // 车头 (+Z) 复古三格车窗、黄铜大圆灯
     const fz = TRAM_LEN / 2 + 0.02;
     [-0.54, 0, 0.54].forEach((wx) => {
-      addBox(g, sharedWindowGlass, wx, 1.88, fz, 0.42, 0.62, 0.06, false);
+      addBox(g, sharedWindowGlass, wx, 1.56, fz, 0.42, 0.52, 0.06, false);
     });
-    addCyl(g, sharedLampGlow, 0, 0.88, fz + 0.04, 0.2, 0.2, 0.1, 12, false).rotation.x = Math.PI / 2;
-    addBox(g, PALETTE.honey, 0, 1.38, fz + 0.01, 1.8, 0.1, 0.04, false);
+    addBox(g, PALETTE.honey, 0, 1.16, fz + 0.01, 1.84, 0.1, 0.04, false);
+
+    let beacon = null;
+    if (isMoving) {
+      // 运动列车专属高辨识度特征：双探照大灯 + 迎面金色体积光锥 + 车顶闪烁警示灯！
+      const beamMat = new T.MeshBasicMaterial({
+        color: 0xfff0a6,
+        transparent: true,
+        opacity: 0.26,
+        depthWrite: false,
+        side: T.DoubleSide,
+      });
+      [-0.56, 0.56].forEach((lx) => {
+        addCyl(g, sharedTunnelLampGlow, lx, 0.74, fz + 0.04, 0.18, 0.18, 0.1, 12, false).rotation.x = Math.PI / 2;
+        if (!hasRamp) {
+          const cone = new T.Mesh(new T.CylinderGeometry(0.16, 0.95, 5.2, 12, 1, true), beamMat);
+          cone.rotation.x = -Math.PI / 2;
+          cone.position.set(lx, 0.62, fz + 2.65);
+          g.add(cone);
+        }
+      });
+      beacon = addBall(g, sharedTunnelLampGlow, 0, TRAM_H + 0.16, fz - 0.45, 0.16, 0.18, 0.16, 1, false);
+    } else {
+      addCyl(g, sharedLampGlow, 0, 0.74, fz + 0.04, 0.18, 0.18, 0.1, 12, false).rotation.x = Math.PI / 2;
+    }
 
     // 两侧车窗列
     for (let wz = -3.8; wz <= 3.8; wz += 1.9) {
-      addBox(g, sharedWindowGlass, 0, 1.88, wz, 1.98, 0.58, 1.25, false);
+      addBox(g, sharedWindowGlass, 0, 1.56, wz, 1.98, 0.5, 1.25, false);
     }
+    void bodyH;
 
     if (hasRamp) {
       const rampHyp = Math.hypot(RAMP_LEN, TRAM_H);
@@ -594,13 +712,18 @@ export class Runner3DWorld {
       }
     }
 
+    const extraSpeed = isMoving ? 6.8 + Math.min(4.2, this.score * 0.006) : 0;
     this.obstacles.push({
       mesh: g,
       laneIdx,
       kind: 'tram',
       hasRamp,
-      extraSpeed: isMoving && !hasRamp ? 5.5 : 0,
+      isMoving,
+      extraSpeed,
+      wheels,
+      beacon,
     });
+    return extraSpeed;
   }
 
   // 海港绑带木货箱矮跨栏 (参考《胖胖点灯》经典带奶油绑带的木箱！)
@@ -634,10 +757,25 @@ export class Runner3DWorld {
     this.obstacles.push({ mesh: g, laneIdx, kind: 'high', extraSpeed: 0 });
   }
 
-  _spawnFishLine(laneIdx, zStart, count, y) {
+  _spawnFishLine(laneIdx, zStart, count, y, extraSpeed = 0) {
     for (let i = 0; i < count; i++) {
-      this._addFishItem(LANES[laneIdx], y, zStart - i * 2.15);
+      this._addFishItem(LANES[laneIdx], y, zStart - i * 2.15, extraSpeed);
     }
+  }
+
+  // 在迎面运动列车车头前上方生成一道黄金起跳引导鱼弧，顺着鱼弧起跳刚好稳稳落上运动列车车顶！
+  _spawnFishArcOnTrain(laneIdx, zCenter, extraSpeed = 0) {
+    [
+      [7.6, 1.15],
+      [5.8, 2.25],
+      [3.8, TRAM_H + 0.65],
+      [1.4, TRAM_H + 0.55],
+      [-1.2, TRAM_H + 0.55],
+      [-3.8, TRAM_H + 0.55],
+    ].forEach(([dz, fy], idx) => {
+      if (idx === 5) this._addKoiItem(LANES[laneIdx], fy + 0.1, zCenter + dz, false, extraSpeed);
+      else this._addFishItem(LANES[laneIdx], fy, zCenter + dz, extraSpeed);
+    });
   }
 
   _spawnFishArc(laneIdx, zCenter, baseY) {
@@ -652,18 +790,19 @@ export class Runner3DWorld {
     });
   }
 
-  _addFishItem(x, y, z) {
+  _addFishItem(x, y, z, extraSpeed = 0) {
     const f = buildGoldenFish();
     f.position.set(x, y, z);
     this.itemGroup.add(f);
-    this.items.push({ mesh: f, kind: 'fish', collected: false });
+    this.items.push({ mesh: f, kind: 'fish', collected: false, extraSpeed });
   }
 
-  _addKoiItem(x, y, z) {
+  _addKoiItem(xOrLane, y, z, isLaneIdx = false, extraSpeed = 0) {
+    const x = isLaneIdx ? LANES[xOrLane] : xOrLane;
     const k = buildKoiFish();
     k.position.set(x, y, z);
     this.itemGroup.add(k);
-    this.items.push({ mesh: k, kind: 'koi', collected: false });
+    this.items.push({ mesh: k, kind: 'koi', collected: false, extraSpeed });
   }
 
   _spawnPuffs(x, y, z, count = 6, color = 0xfff4dc) {
@@ -733,12 +872,12 @@ export class Runner3DWorld {
 
     if (this.state !== 'playing') return;
 
-    // 3. 慢速起步 + 严格随分数增加平滑渐进提速（巨冲或加速板期间获得畅快顺风提速）！
+    // 3. 慢速起步 + 严格随分数增加平滑渐进提速（120fps 帧率无关指数插值）
     if (this.feverTimer > 0) this.feverTimer = Math.max(0, this.feverTimer - dt);
     if (this.speedPadTimer > 0) this.speedPadTimer = Math.max(0, this.speedPadTimer - dt);
     const speedMult = this.feverTimer > 0 ? 1.3 : this.speedPadTimer > 0 ? 1.18 : 1.0;
     const targetSpd = this.getCurrentSpeed() * speedMult;
-    this.speed += (targetSpd - this.speed) * Math.min(1, dt * 4);
+    this.speed += (targetSpd - this.speed) * (1 - Math.exp(-4 * dt));
     const dz = this.speed * dt;
 
     this.distAcc += dz * 1.05;
@@ -763,6 +902,36 @@ export class Runner3DWorld {
       this.lighthouse.userData.beamMat.opacity = 0.04 + nightLevel * 0.32;
     }
 
+    // 3.5 海岬山洞隧道推进与进出洞沉浸式岩洞光影切换！
+    let insideAnyTunnel = false;
+    for (let i = this.tunnels.length - 1; i >= 0; i--) {
+      const tun = this.tunnels[i];
+      tun.mesh.position.z += dz;
+      const halfT = tun.length / 2;
+      if (tun.mesh.position.z > -halfT + 1.5 && tun.mesh.position.z < halfT + 2.5) {
+        insideAnyTunnel = true;
+      }
+      if (!tun.cleared && tun.mesh.position.z >= halfT + 1.0) {
+        tun.cleared = true;
+        this.score += 25;
+        sound.playScore(true, 2);
+        if (callbacks.onEvent) callbacks.onEvent('run_tunnel', 1);
+        if (callbacks.onScorePop) callbacks.onScorePop();
+        if (callbacks.onBanner) callbacks.onBanner('⛰️ 穿出灯塔海岬山洞 · +25分！');
+      }
+      if (tun.mesh.position.z > halfT + 24) {
+        this.tunnelGroup.remove(tun.mesh);
+        this.tunnels.splice(i, 1);
+      }
+    }
+    const targetTunnelBlend = insideAnyTunnel ? 1 : 0;
+    this.tunnelBlend += (targetTunnelBlend - this.tunnelBlend) * (1 - Math.exp(-6.5 * dt));
+    if (this.tunnelBlend > 0.01) {
+      this.scene.fog.color.lerp(new T.Color(0x2a2420), this.tunnelBlend * 0.68);
+      this.hemiLight.intensity *= 1 - this.tunnelBlend * 0.42;
+      this.sunLight.intensity *= 1 - this.tunnelBlend * 0.52;
+    }
+
     // 4. 海滨栈道与右侧小镇分块循环流转
     const totalLen = 12 * 16;
     for (const chunk of this.chunks) {
@@ -776,17 +945,17 @@ export class Runner3DWorld {
       if (c.position.z > 20) c.position.z -= 165;
     }
 
-    // 5. 生成前方海港障碍波次（间距随速度自适应放宽，保证充裕反应时间）
+    // 5. 生成前方海港障碍与山洞波次（先设基础间距再调 _spawnWave，确保山洞波次的额外间距叠加生效！）
     this.waveDist -= dz;
     if (this.waveDist <= 0) {
-      this._spawnWave(-102);
-      this.waveDist = 25 + (this.speed - START_SPEED) * 0.55;
+      this.waveDist = 26 + (this.speed - START_SPEED) * 0.55;
+      this._spawnWave(-108);
     }
 
-    // 6. 横向变道、叮叮车斜坡登顶与跳跃/伏地滑铲
+    // 6. 横向变道、运动列车车顶跳跃登顶与伏地滑铲（120fps 帧率无关丝滑阻尼）
     const targetX = LANES[this.laneIdx];
-    this.posX += (targetX - this.posX) * Math.min(1, dt * 13);
-    this.leanRoll += ((targetX - this.posX) * -0.14 - this.leanRoll) * Math.min(1, dt * 12);
+    this.posX += (targetX - this.posX) * (1 - Math.exp(-15 * dt));
+    this.leanRoll += ((targetX - this.posX) * -0.14 - this.leanRoll) * (1 - Math.exp(-14 * dt));
 
     if (this.magnetTimer > 0) this.magnetTimer = Math.max(0, this.magnetTimer - dt);
     if (this.invincibleTimer > 0) this.invincibleTimer = Math.max(0, this.invincibleTimer - dt);
@@ -795,26 +964,38 @@ export class Runner3DWorld {
       if (this.snackComboTimer <= 0) this.snackCombo = 0;
     }
 
-    // 检测当前脚下是否有叮叮车木栈斜坡或车顶支撑
+    // 检测当前脚下是否有停靠/迎面运动列车车顶、木栈斜坡或矮货箱顶面支撑！
     let supportY = 0;
     for (const ob of this.obstacles) {
+      if (Math.abs(LANES[ob.laneIdx] - this.posX) > 0.94) continue;
+      if (ob.kind === 'low') {
+        // 允许像《地铁跑酷》一样踩上矮货箱顶面再二段跳上高处运动列车！
+        if (Math.abs(ob.mesh.position.z) <= 0.62 && this.posY >= 0.88 && this.vy <= 1.5) {
+          supportY = Math.max(supportY, 1.04);
+        }
+        continue;
+      }
       if (ob.kind !== 'tram') continue;
-      if (Math.abs(LANES[ob.laneIdx] - this.posX) > 0.9) continue;
       const halfL = TRAM_LEN / 2;
 
-      if (Math.abs(ob.mesh.position.z) <= halfL + 0.3 && this.posY >= TRAM_H - 0.55) {
+      // 宽容车顶上吸附 (posY >= TRAM_H - 0.62，即跳起越过 1.6m 胸线接触列车即可顺滑落上运动列车顶！)
+      if (Math.abs(ob.mesh.position.z) <= halfL + 0.42 && this.posY >= TRAM_H - 0.62) {
         supportY = Math.max(supportY, TRAM_H);
         if (!ob.roofVisited) {
           ob.roofVisited = true;
-          this.score += 12;
+          const pts = ob.isMoving ? 18 : 12;
+          this.score += pts;
           if (callbacks.onEvent) callbacks.onEvent('run_tram', 1);
           if (callbacks.onScorePop) callbacks.onScorePop();
+          if (ob.isMoving && callbacks.onBanner) {
+            callbacks.onBanner('🚋 飞跃迎面运动列车顶 · +18分！');
+          }
         }
       }
       if (ob.hasRamp) {
         const rampFrontZ = ob.mesh.position.z + halfL + RAMP_LEN;
         const rampTopZ = ob.mesh.position.z + halfL;
-        if (rampFrontZ >= -0.3 && rampTopZ <= 0.3) {
+        if (rampFrontZ >= -0.45 && rampTopZ <= 0.45) {
           const t = Math.max(0, Math.min(1, rampFrontZ / RAMP_LEN));
           supportY = Math.max(supportY, t * TRAM_H);
         }
@@ -824,8 +1005,12 @@ export class Runner3DWorld {
 
     if (this.posY > this.groundY || this.vy > 0) {
       this.posY += this.vy * dt;
-      // 太阳伞高空弹射下落段轻盈滑翔，给你充足滞空吃光整条高空彩虹鱼阵！
-      const grav = this.highBounceAir && this.vy < 4 ? 19.5 : 33.5;
+      // 山洞内拱顶限高保护 (5.4m)，杜绝穿出山洞顶盖
+      if (this.tunnelBlend > 0.35 && this.posY > 5.25) {
+        this.posY = 5.25;
+        if (this.vy > 0) this.vy = 0;
+      }
+      const grav = this.highBounceAir && this.vy < 4 ? 19.5 : 33.0;
       this.vy -= grav * dt;
       if (this.posY <= this.groundY) {
         this.posY = this.groundY;
@@ -840,7 +1025,7 @@ export class Runner3DWorld {
 
     if (this.slideTimer > 0) this.slideTimer = Math.max(0, this.slideTimer - dt);
     const wantCrouch = this.slideTimer > 0 && this.posY <= this.groundY + 0.2 ? 1 : 0;
-    this.crouchBlend += (wantCrouch - this.crouchBlend) * Math.min(1, dt * 16);
+    this.crouchBlend += (wantCrouch - this.crouchBlend) * (1 - Math.exp(-17 * dt));
 
     // 7. 驱动真猫胖胖连续蒙皮骨骼！（步频与真实移动距离 dz 物理绑定）
     this.runStep += dz * 2.1;
@@ -850,7 +1035,7 @@ export class Runner3DWorld {
     this.actor.pivot.position.set(this.posX, this.posY + boardOffset, 0);
     // 背对镜头向 -Z 海岸远方奔跑 (真猫模型 +Z 是鼻尖，因此转 Math.PI 朝向 -Z)
     const targetYaw = Math.PI + (targetX - this.posX) * -0.18;
-    this.actor.pivot.rotation.y += (targetYaw - this.actor.pivot.rotation.y) * Math.min(1, dt * 10);
+    this.actor.pivot.rotation.y += (targetYaw - this.actor.pivot.rotation.y) * (1 - Math.exp(-11 * dt));
     this.actor.pivot.rotation.z = this.leanRoll;
 
     // 跳跃时自然昂首扑跃俯仰角
@@ -889,12 +1074,14 @@ export class Runner3DWorld {
     const shakeX = this.camShake > 0 ? (Math.random() - 0.5) * this.camShake * 0.22 : 0;
     const shakeY = this.camShake > 0 ? (Math.random() - 0.5) * this.camShake * 0.18 : 0;
     const camX = this.posX * 0.52 - 0.18;
-    const camY = 3.45 + this.posY * 0.72;
+    // 在山洞内微压相机仰角，确保相机始终位于 5.95m 岩洞穹顶内部绝不穿出山顶！
+    const rawCamY = 3.45 + this.posY * 0.68;
+    const camY = this.tunnelBlend > 0.1 ? Math.min(5.35, rawCamY) : rawCamY;
     const camZ = 5.9 + (this.speed - START_SPEED) * 0.04 + (this.highBounceAir ? 1.1 : 0);
-    this.camera.position.x += (camX - this.camera.position.x) * Math.min(1, dt * 7) + shakeX;
-    this.camera.position.y += (camY - this.camera.position.y) * Math.min(1, dt * 6) + shakeY;
-    this.camera.position.z += (camZ - this.camera.position.z) * Math.min(1, dt * 6);
-    this.camera.lookAt(this.posX * 0.35, 1.15 + this.posY * 0.62, -7.5);
+    this.camera.position.x += (camX - this.camera.position.x) * (1 - Math.exp(-8 * dt)) + shakeX;
+    this.camera.position.y += (camY - this.camera.position.y) * (1 - Math.exp(-7 * dt)) + shakeY;
+    this.camera.position.z += (camZ - this.camera.position.z) * (1 - Math.exp(-7 * dt));
+    this.camera.lookAt(this.posX * 0.35, 1.15 + this.posY * 0.58, -7.5);
 
     // 8.5 海滩太阳伞超级弹跳床、海港加速跳板与叼锦鲤海鸥交互
     for (let i = this.pads.length - 1; i >= 0; i--) {
@@ -1005,16 +1192,17 @@ export class Runner3DWorld {
       }
     }
 
-    // 9. 小金鱼与月光罐头收集
+    // 9. 小金鱼（含随迎面运动列车车顶同步疾驰的车顶鱼群）与月光罐头收集
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
-      it.mesh.position.z += dz;
+      it.mesh.position.z += (this.speed + (it.extraSpeed || 0)) * dt;
       it.mesh.rotation.y += dt * 2.8;
 
       const magActive = this.magnetTimer > 0 || this.feverTimer > 0;
       if (!it.collected && (it.kind === 'fish' || it.kind === 'koi') && magActive && it.mesh.position.z > -20 && it.mesh.position.z < 2.5) {
-        it.mesh.position.x += (this.posX - it.mesh.position.x) * Math.min(1, dt * 13);
-        it.mesh.position.y += (this.posY + 0.7 - it.mesh.position.y) * Math.min(1, dt * 13);
+        const pull = 1 - Math.exp(-14 * dt);
+        it.mesh.position.x += (this.posX - it.mesh.position.x) * pull;
+        it.mesh.position.y += (this.posY + 0.7 - it.mesh.position.y) * pull;
       }
 
       if (
@@ -1033,11 +1221,22 @@ export class Runner3DWorld {
       }
     }
 
-    // 10. 精确三维碰撞检测
+    // 10. 精确三维碰撞检测（支持运动列车轮轴旋转动画、警示灯闪烁与车顶起跳登顶）
     const isCrouching = this.crouchBlend > 0.48 && airH < 0.25;
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
       const ob = this.obstacles[i];
-      ob.mesh.position.z += (this.speed + ob.extraSpeed) * dt;
+      const relSpd = this.speed + ob.extraSpeed;
+      ob.mesh.position.z += relSpd * dt;
+
+      if (ob.isMoving) {
+        if (ob.wheels) {
+          for (const w of ob.wheels) w.rotation.x += ob.extraSpeed * dt * 3.8;
+        }
+        if (ob.beacon) {
+          const pulse = 0.85 + Math.sin(this.elapsed * 16) * 0.35;
+          ob.beacon.scale.set(0.16 * pulse, 0.18 * pulse, 0.16 * pulse);
+        }
+      }
 
       // 「破障巨冲」激活期间：同车道迎面一切木箱、龙门架、叮叮车直接霸气撞飞上天爆分！
       if (this.feverTimer > 0 && Math.abs(LANES[ob.laneIdx] - this.posX) < 1.02) {
@@ -1076,12 +1275,14 @@ export class Runner3DWorld {
         const z = ob.mesh.position.z;
 
         if (ob.kind === 'low') {
-          if (Math.abs(z) < 0.65 && this.posY < 0.98) hit = true;
+          if (Math.abs(z) < 0.62 && this.posY < 0.88) hit = true;
         } else if (ob.kind === 'high') {
           if (Math.abs(z) < 0.65 && !(isCrouching || this.posY > 2.85)) hit = true;
+        } else if (ob.kind === 'pillar') {
+          if (Math.abs(z) < 0.72 && this.posY < 3.6) hit = true;
         } else if (ob.kind === 'tram') {
           const halfL = TRAM_LEN / 2;
-          if (!ob.hasRamp && Math.abs(z) < halfL + 0.35 && this.posY < TRAM_H - 0.5) {
+          if (!ob.hasRamp && Math.abs(z) < halfL + 0.28 && this.posY < TRAM_H - 0.62) {
             hit = true;
           }
         }
