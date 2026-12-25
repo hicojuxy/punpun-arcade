@@ -202,7 +202,7 @@ export const QUEST_POOL = [
     mode: 'run',
     icon: '🚋',
     title: '飞跃列车长',
-    desc: '跑酷跳上或冲上列车顶 3 次',
+    desc: '跑酷借斜坡或弹跳板登上列车顶 3 次',
     event: 'run_tram',
     target: 3,
     reward: 40,

@@ -1,7 +1,7 @@
 // 胖胖海滨跑酷 & 晴空飞跃 — 真猫胖胖多档加载调度、电影级后处理画质系统、移动端零崩溃守护与明信片导出总控
 
 import * as T from './vendor/three.module.min.js';
-import { COSMETICS, MEDALS, QUEST_POOL } from './config.js?v=11';
+import { COSMETICS, MEDALS, QUEST_POOL } from './config.js?v=12';
 import { sound } from './audio.js?v=11';
 import {
   IslandPostPipeline,
@@ -11,7 +11,7 @@ import {
   isMobileDevice,
 } from './postfx.js?v=11';
 import { RealPunpunActor } from './realcat/actor.js?v=11';
-import { Runner3DWorld } from './runner3d.js?v=11';
+import { Runner3DWorld } from './runner3d.js?v=12';
 import { Flappy3DWorld } from './flappy3d.js?v=11';
 
 const STORAGE = {
@@ -844,7 +844,7 @@ class PunpunIslandArcade {
 
     document.querySelector('.js-poster-title').textContent = isRun ? '胖胖跑酷' : '飞天大胖胖';
     document.querySelector('.js-poster-desc').textContent = isRun
-      ? '120帧丝滑起步随分提速！平地起跳直接跃上迎面飞驰的运动列车顶、穿越海岬岩洞隧道、踩太阳伞冲云端吃大锦鲤，按 E 破障巨冲！'
+      ? '120帧慢速起步、无上限随分飙速！灵巧穿梭迎面列车与海岬山洞，借木栈斜坡或弹跳板冲上车顶吃大锦鲤，按 E 破障巨冲！'
       : '120帧晴空滑翔飞越灯塔群岛！钻过金色海风环叠升 x4 暴击倍率，乘七彩海泡泡暖洋流升空，解锁 6 款真猫 3D 装扮。';
 
     const startBtn = document.getElementById('startBtn');
