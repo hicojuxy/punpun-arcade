@@ -36,24 +36,38 @@ import {
 } from './islandArt.js?v=11';
 
 const LANES = [-2.35, 0, 2.35];
-// 经典高挑跑酷列车高度 (2.86m)：平地普通起跳（最高 1.91m）绝对蹦不上列车车顶！
-// 想要登上车顶需借助：车前木栈登车斜坡、海滩太阳伞弹跳床、海港顺风高跳板、矮货箱垫脚二段跳或相邻车顶连跳
+// 经典《地铁跑酷》高挑列车高度 (2.86m)：平地普通一跳（最高 1.91m）绝对蹦不上列车车顶！
+// 顺着头车木栈斜坡或顺风高跳板/太阳伞冲上车顶后，即可在连续 3~4 辆迎面飞驰的运动列车车顶上奔跑、横跨与连跳！
 const TRAM_H = 2.86;
-const TRAM_ROOF_SNAP_Y = TRAM_H - 0.34; // 2.52m 车顶吸附线，杜绝平地 1.91m 跳跃直接吸上车顶
+const TRAM_ROOF_SNAP_Y = 2.36; // 2.36m：平地跳最高 1.91m 绝不可上；但从 2.86m 车顶横滑跨轨到旁道迎面车顶时丝滑接住！
 const TRAM_LEN = 11.4;
 const RAMP_LEN = 5.2;
 const TUNNEL_LEN = 44;
 const CHUNK_COUNT = 15;
 const CHUNK_LEN = 16;
 
-// 速度曲线：慢速从容起步 (10.5 m/s)，随分数持续递增且不设任何上限！
-const START_SPEED = 10.5;
-const MID_ACCEL_GAIN = 14.2;
-const MID_SCORE_SCALE = 540;
-const UNBOUNDED_SLOPE = 0.0088; // 每 +1000 分永久提速 +8.8 m/s，无上限极速挑战
+// 对标《地铁跑酷》原版的细腻缓升无上限速度曲线：
+// 起步 11.2 m/s，1分钟约 17 m/s，3分钟约 24 m/s，6分钟约 27.5 m/s，随后对数级持续平缓微升（无上限但绝不鬼畜十倍速！）
+const START_SPEED = 11.2;
+const CORE_ACCEL_GAIN = 11.5;
+const CORE_SCORE_SCALE = 2600;
+const LOG_ENDLESS_GAIN = 3.2;
+const LOG_SCORE_SCALE = 3500;
 
-const FLAT_JUMP_VY = 11.4;      // 平地跳跃初速 -> 峰值 1.911m（轻松跨过 1.04m 矮箱，但跳不上 2.86m 列车）
+const FLAT_JUMP_VY = 11.4;      // 平地跳跃初速 -> 峰值 1.911m（轻松跨过 1.04m 矮箱，但平地绝对跳不上 2.86m 列车）
 const FLAT_GRAVITY = 34.0;
+
+// 全局共享列车轮轴与探照光锥几何体/材质（彻底消除重复 new Geometry/Material 导致的后期卡顿与显存泄漏！）
+const SHARED_WHEEL_GEO = new T.CylinderGeometry(0.19, 0.19, 1.94, 10);
+const SHARED_WHEEL_MAT = new T.MeshStandardMaterial({ color: 0x566672, roughness: 0.35, metalness: 0.65 });
+const SHARED_BEAM_GEO = new T.CylinderGeometry(0.16, 0.98, 5.4, 12, 1, true);
+const SHARED_BEAM_MAT = new T.MeshBasicMaterial({
+  color: 0xfff0a6,
+  transparent: true,
+  opacity: 0.26,
+  depthWrite: false,
+  side: T.DoubleSide,
+});
 
 export class Runner3DWorld {
   constructor(actor) {
@@ -78,6 +92,10 @@ export class Runner3DWorld {
     this.itemGroup = new T.Group();
     this.fxGroup = new T.Group();
     this.scene.add(this.tunnelGroup, this.obstacleGroup, this.itemGroup, this.fxGroup);
+
+    // 高开销山洞与烟尘粒子对象池（零运行时重复建模，彻底根除久玩掉帧卡顿）
+    this._tunnelPool = [];
+    this._puffPool = [];
 
     this.gaze = { x: 0, y: 0 };
     this.reset();
@@ -295,12 +313,12 @@ export class Runner3DWorld {
     this.actor.attachTo(this.scene);
   }
 
-  // 计算当前得分对应的目标速度：起步仅 10.5 m/s，随分数持续递增且不设上限！
+  // 对标《地铁跑酷》的缓慢无上限速度曲线：缓慢细腻爬升，越跑越带感但绝不暴涨成十倍鬼畜速度
   getCurrentSpeed() {
     return (
       START_SPEED +
-      MID_ACCEL_GAIN * (1 - Math.exp(-this.score / MID_SCORE_SCALE)) +
-      this.score * UNBOUNDED_SLOPE
+      CORE_ACCEL_GAIN * (1 - Math.exp(-this.score / CORE_SCORE_SCALE)) +
+      LOG_ENDLESS_GAIN * Math.log1p(this.score / LOG_SCORE_SCALE)
     );
   }
 
@@ -318,8 +336,10 @@ export class Runner3DWorld {
     this.waveDist = 0;
     this.waveIndex = 0;
     this.lastSafeLane = 1;
-    this.nextTunnelWave = 3; // 首座海岬山洞隧道在第 3 波即震撼登场！
+    this.nextTunnelWave = 5; // 第 5 波进入首座海岬山洞，前几波尽情体验迎面多车车顶连跑！
     this.tunnelBlend = 0;
+    this.roofChainCount = 0;
+    this.roofCoyoteTimer = 0;
 
     this.laneIdx = 1;
     this.posX = 0;
@@ -343,12 +363,24 @@ export class Runner3DWorld {
     this.invincibleTimer = 0;
     this.camShake = 0;
 
+    if (this.tunnels) {
+      for (const t of this.tunnels) {
+        this.tunnelGroup.remove(t.mesh);
+        this._tunnelPool.push(t.mesh);
+      }
+    }
+    if (this.puffs) {
+      for (const p of this.puffs) {
+        p.mesh.visible = false;
+        this._puffPool.push(p.mesh);
+      }
+    }
     while (this.tunnelGroup.children.length) this.tunnelGroup.remove(this.tunnelGroup.children[0]);
     while (this.obstacleGroup.children.length) this.obstacleGroup.remove(this.obstacleGroup.children[0]);
     while (this.itemGroup.children.length) this.itemGroup.remove(this.itemGroup.children[0]);
-    while (this.fxGroup.children.length) this.fxGroup.remove(this.fxGroup.children[0]);
 
     this.tunnels = [];
+    this.convoys = [];
     this.obstacles = [];
     this.smashedObstacles = [];
     this.pads = [];
@@ -393,13 +425,12 @@ export class Runner3DWorld {
       this.actor.triggerMeow(0.75);
       sound.playRealMeow(0.65, 1.04);
 
-      // 起跑段留出宽敞舒适的适应区：第 1 波矮箱热身 -> 第 2 波带斜坡/迎面列车编组 -> 第 3 波海岬大山洞隧道！
+      // 起跑段节奏对标《地铁跑酷》：第 1 波轻巧矮栏热身 -> 第 2 波直接迎来 3~4 辆迎面运动列车车顶连跑大编组！
       this.lastSafeLane = 1;
       this._spawnFishLine(1, -12, 5, 0.55);
-      this._spawnWave(-38);
-      this._spawnWave(-78);
-      this._spawnWave(-122);
-      this.waveDist = 56;
+      this._spawnWave(-36);
+      const nextZ = -36 - this.waveDist;
+      this._spawnWave(nextZ);
       return true;
     }
     if (this.state === 'paused') {
@@ -422,9 +453,9 @@ export class Runner3DWorld {
     }
   }
 
-  // 高速运动学相似比例因子 k：起跳初速 * k、重力 * k^2，使跳跃峰值高度严格恒定为 1.911m（永远蹦不上 2.86m 列车），同时极速段起跳落地更干脆跟手！
+  // 轻柔的跳跃时间比例（速度缓升区间内保持自然轻盈滞空，峰值高度恒为 1.911m，平地绝不可跳上 2.86m 列车顶）
   _getJumpKinematicsScale() {
-    return Math.max(1, 0.45 + 0.55 * (this.speed / 22));
+    return Math.max(1, 0.62 + 0.38 * (this.speed / 18));
   }
 
   jump() {
@@ -433,10 +464,19 @@ export class Runner3DWorld {
     if (this.state !== 'playing') return;
     if (justStarted) return;
 
-    if (this.posY <= this.groundY + 0.22) {
-      // 平地普通起跳峰值恒为 (11.4*k)^2 / (2*34*k^2) = 1.911m：轻盈越过 1.04m 矮木箱，但任何速度下平地绝对蹦不上 2.86m 列车顶！
+    const onGroundNow = this.posY <= this.groundY + 0.22;
+    const canRoofCoyote = !onGroundNow && this.roofCoyoteTimer > 0;
+    if (onGroundNow || canRoofCoyote) {
       const k = this._getJumpKinematicsScale();
-      this.vy = FLAT_JUMP_VY * k;
+      if (canRoofCoyote) {
+        // 车顶边缘土狼时间起跳：刚迈出前一辆列车尾 0.22s 内按跳，顺滑跃向下一辆迎面飞驰的运动列车车顶！
+        this.posY = Math.max(this.posY, TRAM_H - 0.12);
+        this.vy = FLAT_JUMP_VY * k * 1.05;
+        this.roofCoyoteTimer = 0;
+      } else {
+        // 平地起跳峰值恒为 1.911m < 2.36m，绝对蹦不上列车顶；若已在车顶起跳则峰值 2.86+1.91=4.77m 轻松跨车连跳！
+        this.vy = FLAT_JUMP_VY * k;
+      }
       this.isJumping = true;
       this.slideTimer = 0;
       sound.playJump();
@@ -475,7 +515,7 @@ export class Runner3DWorld {
     return true;
   }
 
-  // 选取与上一波主活路相邻或同道的安全通道（配合单次滑动 1 格，保证永远只需最多移动 1 格即可走通）
+  // 选取与上一波主活路相邻或同道的地面安全走廊（配合单次滑动 1 格，保证永远最多只需移动 1 格即可走通）
   _pickConnectedSafeLane() {
     const candidates = [0, 1, 2].filter((l) => Math.abs(l - this.lastSafeLane) <= 1);
     const chosen = candidates[Math.floor(Math.random() * candidates.length)];
@@ -483,238 +523,270 @@ export class Runner3DWorld {
     return chosen;
   }
 
+  // 《地铁跑酷》同款迎面列车自身行驶速度（随玩家速度柔和匹配 5.6 ~ 9.8 m/s，压迫感与可控性兼备）
   _calcTramMoveSpeed(isMoving) {
     if (!isMoving) return 0;
-    return Math.min(14.5, Math.max(4.8, this.speed * 0.42));
+    return Math.min(9.8, 5.6 + Math.max(0, this.speed - START_SPEED) * 0.22);
   }
 
-  // 计算迎面列车从当前位置开到玩家面前 (z=0) 所需的真实剩余时间（含远处待命段 + 视野内启动冲刺段）
-  _estimateArrivalWindow(z, halfL, extraSpd, baseV) {
-    const padSec = 0.28;
-    const rad = halfL + 1.1;
-    const activateDist = Math.max(54, baseV * 1.8);
-    const timeToDist = (d) => {
-      if (d <= 0) return d / (baseV + extraSpd);
-      if (!extraSpd || d <= activateDist) return d / (baseV + extraSpd);
-      return (d - activateDist) / baseV + activateDist / (baseV + extraSpd);
+  // 创建同步迎面车队控制器：当编组领航头车进入前方 78m 视野时，整队 3~4 辆迎面列车同步亮轮轰鸣驶来，车距恒定不变形！
+  _createConvoy(isMoving = true) {
+    const speed = this._calcTramMoveSpeed(isMoving);
+    const convoy = {
+      isMoving,
+      speed,
+      active: !isMoving,
+      leadTram: null,
+      triggerZ: -78,
     };
-    const distCenter = -z;
-    const t0 = timeToDist(distCenter - rad) - padSec;
-    const t1 = timeToDist(distCenter + rad) + padSec;
-    return [t0, t1];
+    if (isMoving) this.convoys.push(convoy);
+    return convoy;
   }
 
-  // 全时空 + 拓扑防死路求解器：
-  // 1) 严禁未来任意时刻三条跑道同时封死或换道时间窗不足 0.56 秒；
-  // 2) 严禁「中间道列车先封住横向通道、侧道无斜坡车随后迎面封口」的口袋死胡同（Pocket Trap）！
-  _wouldPinchAllLanes(candLane, candZ, candHalfL, candExtraSpd = 0, candHasRamp = false) {
-    const baseV = Math.max(START_SPEED, this.getCurrentSpeed(), this.speed);
-    const intervals = [[], [], []];
-
-    const pushSpan = (lane, z, halfL, extraSpd, hasRamp) => {
-      const [t0, t1] = this._estimateArrivalWindow(z, halfL, extraSpd || 0, baseV);
-      if (t1 > 0) intervals[lane].push([t0, t1, !!hasRamp]);
-    };
-
-    for (const ob of this.obstacles) {
-      if (ob.kind === 'tram') {
-        const hl = TRAM_LEN / 2 + (ob.hasRamp ? RAMP_LEN * 0.5 : 0);
-        const cz = ob.mesh.position.z + (ob.hasRamp ? RAMP_LEN * 0.5 : 0);
-        pushSpan(ob.laneIdx, cz, hl, ob.extraSpeed || 0, ob.hasRamp);
-      } else if (ob.kind === 'pillar') {
-        pushSpan(ob.laneIdx, ob.mesh.position.z, 1.1, 0, false);
-      }
-    }
-
-    const [c0, c1] = this._estimateArrivalWindow(candZ, candHalfL, candExtraSpd || 0, baseV);
-    if (c1 <= 0) return false;
-
-    // 规则 A：防侧道口袋死胡同（中间道车墙切断左右跨道时，侧道不得滞后封死）
-    if (candLane !== 1 && !candHasRamp) {
-      for (const [m0, m1] of intervals[1]) {
-        if (m0 <= c0 + 0.35 && m1 >= c0 - 0.15) return true;
-      }
-    } else if (candLane === 1) {
-      for (const side of [0, 2]) {
-        for (const [s0, s1, sHasRamp] of intervals[side]) {
-          if (!sHasRamp && c0 <= s0 + 0.35 && c1 >= s0 - 0.15) return true;
-        }
-      }
-    }
-
-    // 规则 B：防三道同时封死
-    const otherA = (candLane + 1) % 3;
-    const otherB = (candLane + 2) % 3;
-    for (const [a0, a1] of intervals[otherA]) {
-      const loA = Math.max(0, c0, a0);
-      const hiA = Math.min(c1, a1);
-      if (loA >= hiA) continue;
-      for (const [b0, b1] of intervals[otherB]) {
-        if (Math.max(loA, b0) < Math.min(hiA, b1)) {
-          return true;
-        }
-      }
-    }
-    return false;
+  // 根据本波编组最远端 minZ 设定到下一波的推进距离，预留迎面冲刺位移 + 充裕三道全空换道走廊，永不重叠也永不断刷！
+  _setWaveAdvance(zStart, minZ, extraPad = 0) {
+    const patternSpan = Math.max(0, zStart - minZ);
+    const clearGap = 35 + Math.max(0, this.speed - START_SPEED) * 0.55 + extraPad;
+    this.waveDist = patternSpan + clearGap;
   }
 
-  // ============ 海滨特色障碍、高挑运动列车（防平地蹦上 & 严防双车死路）与海岬山洞生成 ============
+  // ============ 对标《地铁跑酷》原版：多辆迎面列车车顶连续奔跑大编组 + 海岬山洞 + 100% 地面连通防死路 ============
   _spawnWave(zCenter) {
     this.waveIndex++;
-    const lanes = [0, 1, 2];
 
-    // 专属大场景波次：宏伟立体「海岬礁石山洞隧道」+ 从山洞深处迎面开出的探照灯运动列车！
-    if (this.waveIndex === this.nextTunnelWave) {
-      this.nextTunnelWave += 5;
-      this._spawnTunnelSection(zCenter - 14);
-      this.waveDist += 28 + Math.max(0, this.speed - START_SPEED) * 0.35;
+    // 第 1 波：轻巧开局热身波（矮木箱跨栏 + 金鱼弧线）
+    if (this.waveIndex === 1) {
+      this._buildCargoCrateHurdle(1, zCenter);
+      this._spawnFishArc(1, zCenter, 0.55);
+      if (Math.random() < 0.6) this._buildCargoCrateHurdle(0, zCenter - 1.5);
+      this.lastSafeLane = 1;
+      this._setWaveAdvance(zCenter, zCenter - 4, -10);
       return;
     }
 
-    const safeLane = this._pickConnectedSafeLane();
-    const sideLanes = lanes.filter((l) => l !== safeLane);
-    if (Math.random() < 0.5) sideLanes.reverse();
-    const [sideA, sideB] = sideLanes;
-
-    const roofTramWave = this.waveIndex >= 2 && this.waveIndex % 3 === 1;
-    const oncomingExpressWave = this.waveIndex >= 2 && this.waveIndex % 3 === 2;
-
-    if (roofTramWave) {
-      // 编组 A：登车木斜坡列车路线！safeLane 提供可直接跑上车顶的斜坡列车（若跨波次时空受限则保底为畅通大道）
-      const rampMoving = this.waveIndex >= 4 && Math.random() < 0.42;
-      const rampSpd = this._calcTramMoveSpeed(rampMoving);
-      const rampHalfL = TRAM_LEN / 2 + RAMP_LEN * 0.5;
-      let tramCount = 0;
-
-      if (!this._wouldPinchAllLanes(safeLane, zCenter + RAMP_LEN * 0.5, rampHalfL, rampSpd, true)) {
-        const s1 = this._buildCoastalTram(safeLane, zCenter, true, rampMoving);
-        this._spawnRampFishGuide(safeLane, zCenter, s1);
-        tramCount++;
-      } else {
-        this._spawnFishLine(safeLane, zCenter + 3.5, 5, 0.55);
-      }
-
-      // 仅允许最多 1 条侧道出现无斜坡列车，另一条侧道绝不放列车，确保地面与车顶双线皆有活路！
-      const sideMoving = Math.random() < 0.58;
-      const sideSpd = this._calcTramMoveSpeed(sideMoving);
-      const sideZ = sideMoving ? zCenter - 7.5 : zCenter - 4.0;
-      if (
-        Math.random() < 0.65 &&
-        !this._wouldPinchAllLanes(sideA, sideZ, TRAM_LEN / 2, sideSpd)
-      ) {
-        const s2 = this._buildCoastalTram(sideA, sideZ, false, sideMoving, sideZ);
-        this._spawnFishLine(sideA, sideZ + 4.2, 4, TRAM_H + 0.55, s2, sideZ);
-        this._addKoiItem(sideA, TRAM_H + 0.65, sideZ - 4.2, true, s2, sideZ);
-        tramCount++;
-      } else if (Math.random() < 0.65) {
-        this._buildCargoCrateHurdle(sideA, zCenter);
-      }
-
-      // 第三条道 sideB 严禁再放列车：若前面已有 2 辆列车则完全留空，否则仅放简单矮箱
-      if (tramCount < 2 && Math.random() < 0.55) {
-        this._buildCargoCrateHurdle(sideB, zCenter - 1.5);
-      }
-    } else if (oncomingExpressWave) {
-      // 编组 B：迎面探照灯特快列车波！
-      // 铁律：单波最多 1 辆无斜坡迎面运动列车；若另一侧道有停靠列车，则第三条路 safeLane 100% 强制纯净无障碍！
-      let sideTrams = 0;
-      const expSpd = this._calcTramMoveSpeed(true);
-      const expZ = zCenter - 6.0;
-      if (!this._wouldPinchAllLanes(sideA, expZ, TRAM_LEN / 2, expSpd)) {
-        const sA = this._buildCoastalTram(sideA, expZ, false, true, expZ);
-        // 仅在车顶平铺鱼线，绝不在无斜坡车头前挂误导平地起跳的鱼弧！
-        this._spawnFishLine(sideA, expZ + 3.5, 4, TRAM_H + 0.55, sA, expZ);
-        sideTrams++;
-      } else {
-        this._buildCargoCrateHurdle(sideA, zCenter);
-      }
-
-      // 另一侧道 sideB 绝不再刷第二辆无斜坡迎面运动车：低概率放纵向错开 9.5m 的静止车或带斜坡车，否则放矮箱/留空
-      if (Math.random() < 0.34) {
-        const bHasRamp = Math.random() < 0.45;
-        const bHalfL = TRAM_LEN / 2 + (bHasRamp ? RAMP_LEN * 0.5 : 0);
-        const bCenterZ = zCenter - 9.5;
-        if (!this._wouldPinchAllLanes(sideB, bCenterZ + (bHasRamp ? RAMP_LEN * 0.5 : 0), bHalfL, 0, bHasRamp)) {
-          this._buildCoastalTram(sideB, bCenterZ, bHasRamp, false);
-          if (bHasRamp) this._spawnRampFishGuide(sideB, bCenterZ, 0);
-          else this._addKoiItem(LANES[sideB], TRAM_H + 0.65, bCenterZ - 2.0, false, 0);
-          sideTrams++;
-        }
-      } else if (Math.random() < 0.58) {
-        this._buildCargoCrateHurdle(sideB, zCenter - 2.0);
-      }
-
-      // 当两条侧道都有列车时，最后一条路 safeLane 100% 保持开阔畅通大道！
-      if (sideTrams >= 2 || Math.random() < 0.72) {
-        this._spawnFishLine(safeLane, zCenter + 3.5, 5, 0.55);
-      } else {
-        this._buildCargoCrateHurdle(safeLane, zCenter + 2.5);
-        this._spawnFishArc(safeLane, zCenter + 2.5, 0.55);
-      }
-    } else {
-      // 编组 C：海港灵巧跨栏与信号旗龙门架波（侧道最多允许 1 辆列车且严格受防夹死求解器保护）
-      let placedSideTram = false;
-      const density = this.score < 120 ? 0.58 : 0.8;
-      let sideBlockedCount = 0;
-
-      for (const l of [sideA, sideB]) {
-        if (Math.random() > density) continue;
-        const r = Math.random();
-        if (!placedSideTram && r < 0.42) {
-          const moving = this.waveIndex >= 2 && Math.random() < 0.52;
-          const tSpd = this._calcTramMoveSpeed(moving);
-          const tZ = moving ? zCenter - 6.0 : zCenter;
-          if (!this._wouldPinchAllLanes(l, tZ, TRAM_LEN / 2, tSpd)) {
-            const actualSpd = this._buildCoastalTram(l, tZ, false, moving, tZ);
-            if (moving) this._spawnFishLine(l, tZ + 3.2, 4, TRAM_H + 0.55, actualSpd, tZ);
-            placedSideTram = true;
-            sideBlockedCount++;
-            continue;
-          }
-        }
-        if (r < 0.74) {
-          this._buildCargoCrateHurdle(l, zCenter);
-        } else {
-          this._buildSignalFlagGate(l, zCenter);
-        }
-        sideBlockedCount++;
-      }
-
-      const safeKind =
-        this.waveIndex <= 1 || (placedSideTram && sideBlockedCount >= 2 && Math.random() < 0.65)
-          ? 'open'
-          : ['open', 'low', 'high'][Math.floor(Math.random() * 3)];
-
-      if (safeKind === 'low') {
-        this._buildCargoCrateHurdle(safeLane, zCenter);
-        this._spawnFishArc(safeLane, zCenter, 0.55);
-      } else if (safeKind === 'high') {
-        this._buildSignalFlagGate(safeLane, zCenter);
-        this._spawnFishLine(safeLane, zCenter + 3, 4, 0.42);
-      } else {
-        this._spawnFishLine(safeLane, zCenter + 3.5, 4, 0.55);
-      }
+    // 专属大场景波次：44m 宏伟海岬礁石山洞隧道 + 洞内双迎面列车接力穿洞！（对象池零卡顿复用）
+    if (this.waveIndex >= this.nextTunnelWave) {
+      this.nextTunnelWave = this.waveIndex + 6;
+      const minZ = this._spawnTunnelSection(zCenter - 16);
+      this._setWaveAdvance(zCenter, minZ, 6);
+      return;
     }
 
-    // 月光罐头道具（吸金磁铁 / 海浪冲浪板）— 优先放在 safeLane 确保平地必可吃到
-    if (this.waveIndex % 5 === 3) {
-      const pLane = Math.random() < 0.75 ? safeLane : sideA;
-      const kind = !this.hasHoverboard && this.feverTimer <= 0 && Math.random() < 0.45 ? 'board' : 'magnet';
+    // 四大《地铁跑酷》经典编组高频轮换（从第 2 波起直到百万分全程持续刷出迎面运动列车车队！）
+    const mod = this.waveIndex % 5;
+    let minZ = zCenter - 8;
+
+    if (mod === 2 || mod === 4) {
+      // 【核心招牌 40% 占比】：3~4 辆迎面运动列车车顶连续奔跑大编组（双轨交替长龙 / 三轨阶梯巡游）！
+      if (Math.random() < 0.62) {
+        minZ = this._spawnAlternatingRoofConvoy(zCenter);
+      } else {
+        minZ = this._spawnZigZagRoofConvoy(zCenter);
+      }
+    } else if (mod === 0 || mod === 3) {
+      // 【经典压迫 40% 占比】：错峰双迎面快车 + 顺风跳板飞跃上车顶 + 纯净地面阳光活路！
+      minZ = this._spawnStaggeredOncomingExpress(zCenter);
+    } else {
+      // 【灵巧调剂 20% 占比】：海港站台跨栏、信号旗滑铲门、太阳伞云端弹跳与单迎面车组合
+      minZ = this._spawnHarborAgileWave(zCenter);
+    }
+
+    // 月光罐头道具（吸金磁铁 / 海浪冲浪板）放在当前地面安全走廊，平地或车顶落点皆可顺手拾取
+    if (this.waveIndex % 4 === 3) {
+      const kind = !this.hasHoverboard && this.feverTimer <= 0 && Math.random() < 0.48 ? 'board' : 'magnet';
       const can = buildMoonlightCan(kind === 'board' ? PALETTE.blue : PALETTE.red);
-      can.position.set(LANES[pLane], 0.82, zCenter - 10);
+      can.position.set(LANES[this.lastSafeLane], 0.82, minZ - 5.5);
       this.itemGroup.add(can);
       this.items.push({ mesh: can, kind, collected: false });
     }
 
-    // 新增机关 1：海滩条纹太阳伞超级弹跳床 + 高空云端彩虹鱼阵与紫金大锦鲤！
-    if (this.waveIndex >= 2 && this.waveIndex % 4 === 2) {
-      const uLane = safeLane;
-      const uz = zCenter - 11.5;
-      const padMesh = buildBeachUmbrellaPad();
-      padMesh.position.set(LANES[uLane], 0, uz);
-      this.itemGroup.add(padMesh);
-      this.pads.push({ mesh: padMesh, laneIdx: uLane, kind: 'umbrella', triggered: false, bounceAnim: 0 });
+    // 低空叼着紫金大锦鲤横穿跑道的调皮海鸥（平地跳或车顶跑均可截胡！）
+    if (this.waveIndex >= 3 && this.waveIndex % 5 === 1) {
+      const gull = buildKoiSeagull();
+      const fromLeft = Math.random() < 0.7;
+      const gy = 1.96;
+      gull.position.set(fromLeft ? -6.2 : 6.2, gy, minZ - 4.0);
+      gull.rotation.y = fromLeft ? Math.PI / 2 : -Math.PI / 2;
+      this.itemGroup.add(gull);
+      this.koiGulls.push({
+        mesh: gull,
+        dir: fromLeft ? 1 : -1,
+        baseY: gy,
+        stolen: false,
+        phase: Math.random() * 6.28,
+      });
+    }
 
+    this._setWaveAdvance(zCenter, minZ);
+  }
+
+  // 编组 1A：《地铁跑酷》灵魂玩法 — 双轨 3~4 辆迎面运动列车交替车顶狂奔长龙 + 单侧 100% 畅通地面走廊
+  _spawnAlternatingRoofConvoy(zCenter) {
+    // 选一条外侧跑道 (0 或 2) 作为全程无列车的地面安全走廊（且与 lastSafeLane 最多相差 1 格）
+    let groundLane = this.lastSafeLane === 0 ? 0 : this.lastSafeLane === 2 ? 2 : Math.random() < 0.5 ? 0 : 2;
+    this.lastSafeLane = groundLane;
+
+    // 紧邻地面走廊的中间道为 trackA，另一外侧道为 trackB，两轨并排组成 3~4 辆迎面列车车顶跑道！
+    const trackA = 1;
+    const trackB = groundLane === 0 ? 2 : 0;
+    const convoy = this._createConvoy(true);
+
+    // 第 1 辆（领航斜坡迎面运动列车）：直接从斜坡跑上迎面飞驰的第 1 辆火车顶！
+    const z1 = zCenter;
+    this._buildCoastalTram(trackA, z1, true, true, convoy);
+    this._spawnRampFishGuide(trackA, z1, convoy);
+
+    // 第 2 辆（旁道并排接力迎面运动列车）：首尾微重叠 0.2m，在车顶左右一滑或斜跳即可踏上第 2 辆迎面列车顶！
+    const z2 = zCenter - 11.2;
+    this._buildCoastalTram(trackB, z2, false, true, convoy);
+    this._spawnFishLine(trackB, z2 + 3.6, 4, TRAM_H + 0.55, convoy);
+
+    // 第 3 辆（回切接力迎面运动列车）：连续在多辆迎面列车顶上穿梭飞奔！
+    const z3 = zCenter - 22.4;
+    this._buildCoastalTram(trackA, z3, false, true, convoy);
+    this._spawnFishLine(trackA, z3 + 3.6, 4, TRAM_H + 0.55, convoy);
+
+    let minZ = z3 - TRAM_LEN / 2;
+    // 第 4 辆（第 3 波起即常态刷出 4 车大长龙！50% 同轨纵向飞跃两车缝隙，50% 横跨第 4 辆，车尾奖励紫金大锦鲤！）
+    if (this.waveIndex >= 3) {
+      const sameTrackJump = Math.random() < 0.52;
+      const lane4 = sameTrackJump ? trackA : trackB;
+      const z4 = sameTrackJump ? z3 - 15.6 : z3 - 11.4;
+      this._buildCoastalTram(lane4, z4, false, true, convoy);
+      this._spawnFishLine(lane4, z4 + 3.6, 3, TRAM_H + 0.55, convoy);
+      this._addKoiItem(lane4, TRAM_H + 0.65, z4 - 3.6, true, convoy);
+      minZ = z4 - TRAM_LEN / 2;
+    } else {
+      this._addKoiItem(trackA, TRAM_H + 0.65, z3 - 3.6, true, convoy);
+    }
+
+    // 地面安全走廊 groundLane：全程绝不放任何列车！铺设金鱼线，并 65% 概率提供顺风高跳板（地面玩家也可半途跳上旁道迎面列车顶！）
+    this._spawnFishLine(groundLane, zCenter + 3.0, 5, 0.55);
+    if (Math.random() < 0.65) {
+      const padZ = zCenter - 10.5;
+      const bMesh = buildSpeedBoostPad();
+      bMesh.position.set(LANES[groundLane], 0, padZ);
+      this.itemGroup.add(bMesh);
+      this.pads.push({ mesh: bMesh, laneIdx: groundLane, kind: 'boostpad', triggered: false, bounceAnim: 0 });
+      this._addFishItem(LANES[groundLane], 2.25, padZ - 4.0);
+    } else if (Math.random() < 0.5) {
+      this._buildCargoCrateHurdle(groundLane, zCenter - 18.0);
+      this._spawnFishArc(groundLane, zCenter - 18.0, 0.55);
+    }
+
+    return minZ;
+  }
+
+  // 编组 1B：《地铁跑酷》三轨阶梯迎面四车巡游（车顶从左->中->右横贯三轨连跑，地面始终留有宽阔双道/单道错峰活路）
+  _spawnZigZagRoofConvoy(zCenter) {
+    const startLane = this.lastSafeLane === 2 ? 2 : 0;
+    const endLane = startLane === 0 ? 2 : 0;
+    const convoy = this._createConvoy(true);
+
+    // 车 1：startLane 斜坡迎面运动车（此时中道 1 与对侧 endLane 地面全空）
+    const z1 = zCenter;
+    this._buildCoastalTram(startLane, z1, true, true, convoy);
+    this._spawnRampFishGuide(startLane, z1, convoy);
+
+    // 车 2：中道 1 迎面运动车（此时 endLane 地面全程畅通）
+    const z2 = zCenter - 12.0;
+    this._buildCoastalTram(1, z2, false, true, convoy);
+    this._spawnFishLine(1, z2 + 3.6, 4, TRAM_H + 0.55, convoy);
+
+    // 车 3：对侧 endLane 带登车斜坡的迎面运动车（车顶玩家从车 2 轻跳飞跃即达，地面 endLane 玩家亦可直接冲斜坡登顶或宽裕切入中道！）
+    const z3 = zCenter - 28.2;
+    this._buildCoastalTram(endLane, z3, true, true, convoy);
+    this._spawnRampFishGuide(endLane, z3, convoy);
+
+    // 车 4：同轨 endLane 第 2 节迎面运动车（车顶纵向连跳飞越两车间隙吃紫金大锦鲤！地面 startLane 与中道 1 全空！）
+    const z4 = z3 - 15.6;
+    this._buildCoastalTram(endLane, z4, false, true, convoy);
+    this._spawnFishLine(endLane, z4 + 3.4, 3, TRAM_H + 0.55, convoy);
+    this._addKoiItem(endLane, TRAM_H + 0.65, z4 - 3.6, true, convoy);
+
+    // 地面阳光引导鱼线：前半段铺在 endLane，经过宽敞换道口后铺在中道 1
+    this._spawnFishLine(endLane, zCenter + 2.0, 5, 0.55);
+    this._spawnFishLine(1, zCenter - 23.0, 6, 0.55);
+    this.lastSafeLane = 1;
+
+    return z4 - TRAM_LEN / 2;
+  }
+
+  // 编组 2：错峰双迎面快车波（正面感受迎面飞驰列车呼啸擦肩，同时配顺风高跳板可跃上车顶，第 3 条道 100% 纯净无死路！）
+  _spawnStaggeredOncomingExpress(zCenter) {
+    const safeLane = this._pickConnectedSafeLane();
+    const others = [0, 1, 2].filter((l) => l !== safeLane);
+    if (Math.random() < 0.5) others.reverse();
+    const [laneA, laneB] = others;
+
+    const convoy = this._createConvoy(true);
+
+    // 侧道 A：无斜坡迎面探照灯特快列车
+    const zA = zCenter;
+    this._buildCoastalTram(laneA, zA, false, true, convoy);
+    this._spawnFishLine(laneA, zA + 3.6, 4, TRAM_H + 0.55, convoy);
+
+    let minZ = zA - TRAM_LEN / 2;
+    // 侧道 B：纵向错开 13.5m 的第 2 辆迎面列车（55% 带登车斜坡，玩家可先躲过车 A 再冲上车 B 车顶！）
+    const bHasRamp = Math.random() < 0.55;
+    const zB = zCenter - 13.5;
+    this._buildCoastalTram(laneB, zB, bHasRamp, true, convoy);
+    if (bHasRamp) this._spawnRampFishGuide(laneB, zB, convoy);
+    else {
+      this._spawnFishLine(laneB, zB + 3.6, 4, TRAM_H + 0.55, convoy);
+      this._addKoiItem(laneB, TRAM_H + 0.65, zB - 3.5, true, convoy);
+    }
+    minZ = zB - TRAM_LEN / 2;
+
+    // 侧道 A 后方再接第 3 辆迎面列车（形成三车交错迎面矩阵，车 B 顶上的玩家还能继续跨到第 3 辆迎面车顶！）
+    if (Math.random() < 0.65) {
+      const zC = zB - 12.2;
+      this._buildCoastalTram(laneA, zC, false, true, convoy);
+      this._spawnFishLine(laneA, zC + 3.5, 3, TRAM_H + 0.55, convoy);
+      this._addKoiItem(laneA, TRAM_H + 0.65, zC - 3.6, true, convoy);
+      minZ = zC - TRAM_LEN / 2;
+    }
+
+    // 铁律：当旁道有迎面双车时，最后一条路 safeLane 100% 强制无任何跨栏/龙门架阻挡！
+    // 在 safeLane 前段放置顺风高跳板（想秀操作的玩家踩跳板可直接跳上旁边迎面飞驰的 laneA 列车顶，不踩走旁边或直走也绝对安全！）
+    if (Math.random() < 0.58) {
+      const bMesh = buildSpeedBoostPad();
+      bMesh.position.set(LANES[safeLane], 0, zCenter + 6.5);
+      this.itemGroup.add(bMesh);
+      this.pads.push({ mesh: bMesh, laneIdx: safeLane, kind: 'boostpad', triggered: false, bounceAnim: 0 });
+      this._spawnFishLine(safeLane, zCenter - 2.0, 5, 0.55);
+    } else {
+      this._spawnFishLine(safeLane, zCenter + 4.0, 7, 0.55);
+    }
+
+    return minZ;
+  }
+
+  // 编组 3：海港灵巧跨栏、彩旗滑铲门、海滩太阳伞云端弹跳与单迎面车组合
+  _spawnHarborAgileWave(zCenter) {
+    const safeLane = this._pickConnectedSafeLane();
+    const others = [0, 1, 2].filter((l) => l !== safeLane);
+    if (Math.random() < 0.5) others.reverse();
+    const [sideA, sideB] = others;
+
+    // 侧道 A 放 1 辆迎面运动列车，保持处处有迎面车穿梭的地铁氛围
+    const convoy = this._createConvoy(true);
+    this._buildCoastalTram(sideA, zCenter - 2.0, Math.random() < 0.35, true, convoy);
+    this._spawnFishLine(sideA, zCenter + 1.5, 4, TRAM_H + 0.55, convoy);
+
+    // 侧道 B 放矮木箱或彩旗龙门架
+    if (Math.random() < 0.55) this._buildCargoCrateHurdle(sideB, zCenter);
+    else this._buildSignalFlagGate(sideB, zCenter);
+
+    let minZ = zCenter - 2.0 - TRAM_LEN / 2;
+
+    // 主通道 safeLane：50% 放置海滩太阳伞超级弹跳床飞上云端吃彩虹鱼阵，50% 放置矮木箱或龙门架练习跳跃滑铲
+    if (Math.random() < 0.52) {
+      const uz = zCenter - 4.0;
+      const padMesh = buildBeachUmbrellaPad();
+      padMesh.position.set(LANES[safeLane], 0, uz);
+      this.itemGroup.add(padMesh);
+      this.pads.push({ mesh: padMesh, laneIdx: safeLane, kind: 'umbrella', triggered: false, bounceAnim: 0 });
       const arcPts = [
         [-4.5, 2.9, 'fish'],
         [-8.5, 4.6, 'fish'],
@@ -724,106 +796,83 @@ export class Runner3DWorld {
         [-24.5, 4.2, 'fish'],
       ];
       for (const [dz, hy, fKind] of arcPts) {
-        if (fKind === 'koi') this._addKoiItem(LANES[uLane], hy, uz + dz);
-        else this._addFishItem(LANES[uLane], hy, uz + dz);
+        if (fKind === 'koi') this._addKoiItem(LANES[safeLane], hy, uz + dz);
+        else this._addFishItem(LANES[safeLane], hy, uz + dz);
       }
-      // 为太阳伞云端彩虹滑翔留出宽敞舒适的着陆缓冲跑道，防止刚落地就贴脸撞上下一波障碍
-      this.waveDist += 16 + this.speed * 0.32;
-    } else if (this.waveIndex >= 3 && this.waveIndex % 4 === 0) {
-      // 新增机关 2：海港发光青蓝加速高跳板（可腾跃加速并跳上相邻列车顶！）
-      const bMesh = buildSpeedBoostPad();
-      bMesh.position.set(LANES[safeLane], 0, zCenter - 9.5);
-      this.itemGroup.add(bMesh);
-      this.pads.push({ mesh: bMesh, laneIdx: safeLane, kind: 'boostpad', triggered: false, bounceAnim: 0 });
-      this._addKoiItem(LANES[safeLane], 2.95, zCenter - 14.5);
-      this.waveDist += 8 + this.speed * 0.18;
+      minZ = Math.min(minZ, uz - 28.0);
+    } else if (Math.random() < 0.5) {
+      this._buildCargoCrateHurdle(safeLane, zCenter + 1.5);
+      this._spawnFishArc(safeLane, zCenter + 1.5, 0.55);
+    } else {
+      this._buildSignalFlagGate(safeLane, zCenter + 1.5);
+      this._spawnFishLine(safeLane, zCenter + 4.5, 4, 0.42);
     }
 
-    // 新增机关 3：低空叼着紫金大锦鲤横穿跑道的调皮海鸥（高度 1.96m，平地一跳即可空中截胡！）
-    if (this.waveIndex >= 3 && this.waveIndex % 5 === 1) {
-      const gull = buildKoiSeagull();
-      const fromLeft = Math.random() < 0.7;
-      gull.position.set(fromLeft ? -6.2 : 6.2, 1.96, zCenter - 7);
-      gull.rotation.y = fromLeft ? Math.PI / 2 : -Math.PI / 2;
-      this.itemGroup.add(gull);
-      this.koiGulls.push({
-        mesh: gull,
-        dir: fromLeft ? 1 : -1,
-        baseY: 1.96,
-        stolen: false,
-        phase: Math.random() * 6.28,
-      });
-    }
+    return minZ;
   }
 
-  // 生成整段海岬礁石山洞隧道 + 洞内石柱分道门 + 从山洞深处亮灯呼啸驶出的运动列车（接入全时空防死路保护）
+  // 生成整段海岬礁石山洞隧道（对象池零开销复用！）+ 洞内双迎面运动列车车顶接力穿洞 + 100% 畅通侧拱道
   _spawnTunnelSection(zCenter) {
-    const tunMesh = buildCoastalTunnel(TUNNEL_LEN);
+    const tunMesh = this._tunnelPool.length > 0 ? this._tunnelPool.pop() : buildCoastalTunnel(TUNNEL_LEN);
     tunMesh.position.set(0, 0, zCenter);
     this.tunnelGroup.add(tunMesh);
     this.tunnels.push({ mesh: tunMesh, length: TUNNEL_LEN, cleared: false });
 
-    // 畅通拱道必须与进洞前的主安全道相邻，确保进洞前最多只需变道 1 格
     const openLane = this._pickConnectedSafeLane();
     const otherLanes = [0, 1, 2].filter((l) => l !== openLane);
     if (Math.random() < 0.5) otherLanes.reverse();
-    const [trainLane, pillarLane] = otherLanes;
+    const [trainLaneA, trainLaneB] = otherLanes;
 
-    // 1. 一列亮着探照光锥的运动列车从山洞深处迎面驶出（45% 概率自带木栈登车斜坡，且校验不与洞口旧阻挡物夹死）
-    const trainHasRamp = Math.random() < 0.45;
-    const trainSpd = this._calcTramMoveSpeed(true);
-    const trainHalfL = TRAM_LEN / 2 + (trainHasRamp ? RAMP_LEN * 0.5 : 0);
-    const trainZ = zCenter - 19;
-    if (!this._wouldPinchAllLanes(trainLane, trainZ + (trainHasRamp ? RAMP_LEN * 0.5 : 0), trainHalfL, trainSpd, trainHasRamp)) {
-      const tSpd = this._buildCoastalTram(trainLane, trainZ, trainHasRamp, true, trainZ);
-      if (trainHasRamp) this._spawnRampFishGuide(trainLane, trainZ, tSpd, trainZ);
-      else this._spawnFishLine(trainLane, trainZ + 3.5, 4, TRAM_H + 0.55, tSpd, trainZ);
-    } else {
-      this._buildCargoCrateHurdle(trainLane, zCenter - 12);
-    }
+    const convoy = this._createConvoy(true);
 
-    // 2. 另一侧洞内复古石砌分道柱（校验与洞内运动列车及洞外旧车不形成三道夹死，否则自动降级为矮货箱）
-    if (!this._wouldPinchAllLanes(pillarLane, zCenter + 8, 1.1, 0)) {
-      this._buildTunnelPillarObstacle(pillarLane, zCenter + 8);
-    } else {
-      this._buildCargoCrateHurdle(pillarLane, zCenter + 8);
-    }
-    this._buildCargoCrateHurdle(pillarLane, zCenter - 10);
+    // 洞口至洞中段：第 1 辆带木栈登车斜坡的迎面列车，引导玩家冲上车顶在岩洞矿灯下飞驰！
+    const z1 = zCenter + 6.0;
+    this._buildCoastalTram(trainLaneA, z1, true, true, convoy);
+    this._spawnRampFishGuide(trainLaneA, z1, convoy);
 
-    // 3. 畅通拱道全程无高阻挡，铺设发光金鱼长龙与海港顺风高跳板（踩中跳板亦可飞跃至旁道列车顶！）
-    this._spawnFishLine(openLane, zCenter + 14, 7, 0.58);
+    // 洞深处迎面呼啸驶出的第 2 辆探照灯运动列车：可在洞内直接跨轨到第 2 辆迎面列车顶穿出山洞！
+    const z2 = zCenter - 11.5;
+    this._buildCoastalTram(trainLaneB, z2, false, true, convoy);
+    this._spawnFishLine(trainLaneB, z2 + 3.6, 4, TRAM_H + 0.55, convoy);
+    this._addKoiItem(trainLaneB, TRAM_H + 0.65, z2 - 3.6, true, convoy);
+
+    // 另一道洞尾点缀复古石柱（此时 trainLaneB 已过或 openLane 全程畅通）
+    this._buildTunnelPillarObstacle(trainLaneA, zCenter - 16.0);
+
+    // 畅通拱道 openLane 全程 44m 无任何高阻挡，铺设金鱼长龙与顺风高跳板
+    this._spawnFishLine(openLane, zCenter + 16.0, 8, 0.58);
     const bMesh = buildSpeedBoostPad();
-    bMesh.position.set(LANES[openLane], 0, zCenter - 3.5);
+    bMesh.position.set(LANES[openLane], 0, zCenter + 5.0);
     this.itemGroup.add(bMesh);
     this.pads.push({ mesh: bMesh, laneIdx: openLane, kind: 'boostpad', triggered: false, bounceAnim: 0 });
-    this._addKoiItem(LANES[openLane], 2.95, zCenter - 9.5);
+
+    return zCenter - TUNNEL_LEN / 2 - 4;
   }
 
   _buildTunnelPillarObstacle(laneIdx, zCenter) {
     const g = buildTunnelStonePillar();
     g.position.set(LANES[laneIdx], 0, zCenter);
     this.obstacleGroup.add(g);
-    this.obstacles.push({ mesh: g, laneIdx, kind: 'pillar', extraSpeed: 0 });
+    this.obstacles.push({ mesh: g, laneIdx, kind: 'pillar', extraSpeed: 0, convoy: null });
   }
 
-  // 「胖胖号」复古海滨观光有轨叮叮车（2.86m 高挑真实比例：平地起跳不可直接蹦上，需借斜坡或跳板登顶！）
-  _buildCoastalTram(laneIdx, zCenter, hasRamp, isMoving, refZ = zCenter) {
+  // 「胖胖号」复古海滨观光有轨叮叮车（100% 共享轮轴与光锥几何材质，零内存泄漏、久玩满帧不卡！）
+  _buildCoastalTram(laneIdx, zCenter, hasRamp, isMoving, convoy = null) {
     const g = grp(this.obstacleGroup, LANES[laneIdx], 0, zCenter);
     const coatColor = isMoving ? 0x1d78b8 : (this.waveIndex + laneIdx) % 2 === 0 ? PALETTE.red : PALETTE.blue;
 
-    // 底部深色转向架与 4 对可旋转铁轮
+    // 底部深色转向架与 4 对共享几何体可旋转铁轮
     addBox(g, PALETTE.ink, 0, 0.2, 0, 1.84, 0.28, TRAM_LEN - 0.3);
     const wheels = [];
-    const wheelMat = new T.MeshStandardMaterial({ color: 0x566672, roughness: 0.35, metalness: 0.65 });
     [-3.9, -1.3, 1.3, 3.9].forEach((wz) => {
-      const axle = new T.Mesh(new T.CylinderGeometry(0.19, 0.19, 1.94, 10), wheelMat);
+      const axle = new T.Mesh(SHARED_WHEEL_GEO, SHARED_WHEEL_MAT);
       axle.rotation.z = Math.PI / 2;
       axle.position.set(0, 0.19, wz);
       g.add(axle);
       wheels.push(axle);
     });
 
-    // 高挑挺拔的 2.86m 复古电车双层车体：下半截海港漆面 + 上半截奶油木框观景大窗 + 车顶木栈道
+    // 高挑挺拔的 2.86m 复古电车双层车体
     addBox(g, coatColor, 0, 0.94, 0, 1.98, 1.24, TRAM_LEN);
     addBox(g, PALETTE.wallWarm, 0, 2.11, 0, 1.94, 1.1, TRAM_LEN - 0.16);
     addBox(g, PALETTE.plankA, 0, TRAM_H - 0.1, 0, 2.06, 0.2, TRAM_LEN + 0.12);
@@ -838,17 +887,10 @@ export class Runner3DWorld {
 
     let beacon = null;
     if (isMoving) {
-      const beamMat = new T.MeshBasicMaterial({
-        color: 0xfff0a6,
-        transparent: true,
-        opacity: 0.26,
-        depthWrite: false,
-        side: T.DoubleSide,
-      });
       [-0.56, 0.56].forEach((lx) => {
         addCyl(g, sharedTunnelLampGlow, lx, 0.92, fz + 0.04, 0.19, 0.19, 0.1, 12, false).rotation.x = Math.PI / 2;
         if (!hasRamp) {
-          const cone = new T.Mesh(new T.CylinderGeometry(0.16, 0.98, 5.4, 12, 1, true), beamMat);
+          const cone = new T.Mesh(SHARED_BEAM_GEO, SHARED_BEAM_MAT);
           cone.rotation.x = -Math.PI / 2;
           cone.position.set(lx, 0.76, fz + 2.75);
           g.add(cone);
@@ -875,7 +917,8 @@ export class Runner3DWorld {
       }
     }
 
-    const extraSpeed = this._calcTramMoveSpeed(isMoving);
+    const activeConvoy = convoy || (isMoving ? this._createConvoy(true) : null);
+    const extraSpeed = activeConvoy ? activeConvoy.speed : 0;
     const tramObj = {
       mesh: g,
       laneIdx,
@@ -883,10 +926,13 @@ export class Runner3DWorld {
       hasRamp,
       isMoving,
       extraSpeed,
+      convoy: activeConvoy,
       wheels,
       beacon,
     };
-    void refZ;
+    if (activeConvoy && !activeConvoy.leadTram) {
+      activeConvoy.leadTram = tramObj;
+    }
     this.obstacles.push(tramObj);
     return extraSpeed;
   }
@@ -901,7 +947,7 @@ export class Runner3DWorld {
     addBox(g, PALETTE.wood, 0, h - 0.08, 0, 1.84, 0.14, 0.92);
     addBox(g, PALETTE.wood, 0, 0.08, 0, 1.84, 0.14, 0.92);
 
-    this.obstacles.push({ mesh: g, laneIdx, kind: 'low', extraSpeed: 0 });
+    this.obstacles.push({ mesh: g, laneIdx, kind: 'low', extraSpeed: 0, convoy: null });
   }
 
   // 海滨航海信号彩旗木龙门架 (底部净高 1.25 米供真猫伏低身子钻过！)
@@ -911,7 +957,6 @@ export class Runner3DWorld {
       addCyl(g, PALETTE.wood, px, 1.4, 0, 0.1, 0.12, 2.8, 8);
       addCyl(g, PALETTE.cream, px, 2.82, 0, 0.14, 0.14, 0.12, 8, false);
     });
-    // 上方木横梁与蓝白航标牌 + 4 面红黄海港三角旗
     addBox(g, PALETTE.blue, 0, 2.15, 0, 2.02, 0.92, 0.2);
     addBox(g, PALETTE.cream, 0, 2.15, 0.11, 1.76, 0.66, 0.04, false);
     [-0.6, -0.2, 0.2, 0.6].forEach((fx, idx) => {
@@ -919,19 +964,21 @@ export class Runner3DWorld {
       flag.scale.z = 0.25;
     });
 
-    this.obstacles.push({ mesh: g, laneIdx, kind: 'high', extraSpeed: 0 });
+    this.obstacles.push({ mesh: g, laneIdx, kind: 'high', extraSpeed: 0, convoy: null });
   }
 
-  _spawnFishLine(laneIdx, zStart, count, y, extraSpeed = 0, syncTramZ = null) {
-    const syncRef = syncTramZ !== null ? this.obstacles[this.obstacles.length - 1] : null;
+  _spawnFishLine(laneIdx, zStart, count, y, convoyOrSpeed = null) {
+    const convoy = convoyOrSpeed && typeof convoyOrSpeed === 'object' ? convoyOrSpeed : null;
+    const extraSpeed = convoy ? convoy.speed : Number(convoyOrSpeed) || 0;
     for (let i = 0; i < count; i++) {
-      this._addFishItem(LANES[laneIdx], y, zStart - i * 2.15, extraSpeed, syncRef, -i * 2.15 + (zStart - (syncTramZ ?? 0)));
+      this._addFishItem(LANES[laneIdx], y, zStart - i * 2.15, extraSpeed, convoy);
     }
   }
 
-  // 仅在带木栈斜坡 (hasRamp) 的列车斜坡至车顶铺设登顶引导鱼线，绝不在无斜坡列车前摆误导起跳鱼弧
-  _spawnRampFishGuide(laneIdx, zCenter, extraSpeed = 0) {
-    const syncRef = extraSpeed > 0 ? this.obstacles[this.obstacles.length - 1] : null;
+  // 仅在带木栈斜坡 (hasRamp) 的列车斜坡至车顶铺设登顶引导鱼线
+  _spawnRampFishGuide(laneIdx, zCenter, convoyOrSpeed = null) {
+    const convoy = convoyOrSpeed && typeof convoyOrSpeed === 'object' ? convoyOrSpeed : null;
+    const extraSpeed = convoy ? convoy.speed : Number(convoyOrSpeed) || 0;
     const halfL = TRAM_LEN / 2;
     [
       [halfL + RAMP_LEN * 0.82, TRAM_H * 0.24 + 0.5],
@@ -940,9 +987,8 @@ export class Runner3DWorld {
       [1.8, TRAM_H + 0.55],
       [-1.0, TRAM_H + 0.55],
       [-3.8, TRAM_H + 0.55],
-    ].forEach(([dz, fy], idx) => {
-      if (idx === 5) this._addKoiItem(LANES[laneIdx], fy + 0.1, zCenter + dz, false, extraSpeed, zCenter, syncRef);
-      else this._addFishItem(LANES[laneIdx], fy, zCenter + dz, extraSpeed, syncRef, dz);
+    ].forEach(([dz, fy]) => {
+      this._addFishItem(LANES[laneIdx], fy, zCenter + dz, extraSpeed, convoy);
     });
   }
 
@@ -958,33 +1004,42 @@ export class Runner3DWorld {
     });
   }
 
-  _addFishItem(x, y, z, extraSpeed = 0, hostTram = null, tramOffsetZ = 0) {
+  _addFishItem(x, y, z, extraSpeed = 0, convoy = null) {
     const f = buildGoldenFish();
     f.position.set(x, y, z);
     this.itemGroup.add(f);
-    this.items.push({ mesh: f, kind: 'fish', collected: false, extraSpeed, hostTram, tramOffsetZ });
+    this.items.push({ mesh: f, kind: 'fish', collected: false, extraSpeed, convoy });
   }
 
-  _addKoiItem(xOrLane, y, z, isLaneIdx = false, extraSpeed = 0, tramBaseZ = null, explicitTram = null) {
+  _addKoiItem(xOrLane, y, z, isLaneIdx = false, convoyOrSpeed = null) {
     const x = isLaneIdx ? LANES[xOrLane] : xOrLane;
+    const convoy = convoyOrSpeed && typeof convoyOrSpeed === 'object' ? convoyOrSpeed : null;
+    const extraSpeed = convoy ? convoy.speed : Number(convoyOrSpeed) || 0;
     const k = buildKoiFish();
     k.position.set(x, y, z);
     this.itemGroup.add(k);
-    const hostTram = explicitTram || (tramBaseZ !== null ? this.obstacles[this.obstacles.length - 1] : null);
-    const tramOffsetZ = hostTram ? z - hostTram.mesh.position.z : 0;
-    this.items.push({ mesh: k, kind: 'koi', collected: false, extraSpeed, hostTram, tramOffsetZ });
+    this.items.push({ mesh: k, kind: 'koi', collected: false, extraSpeed, convoy });
   }
 
+  // 对象池复用烟尘小球，彻底避免频繁创建销毁 Mesh 触发 GC 掉帧
   _spawnPuffs(x, y, z, count = 6, color = 0xfff4dc) {
+    if (this.puffs.length > 42) return;
     for (let i = 0; i < count; i++) {
-      const m = addBall(this.fxGroup, color, x, y, z, 0.18, 0.18, 0.18, 0, false);
+      let m = this._puffPool.pop();
+      if (m) {
+        m.position.set(x, y, z);
+        m.scale.set(0.18, 0.18, 0.18);
+        m.visible = true;
+      } else {
+        m = addBall(this.fxGroup, color, x, y, z, 0.18, 0.18, 0.18, 0, false);
+      }
       const a = (i / count) * Math.PI * 2 + Math.random();
       this.puffs.push({
         mesh: m,
         vx: Math.cos(a) * (1.4 + Math.random() * 1.4),
         vy: 1.0 + Math.random() * 1.8,
         vz: Math.sin(a) * (1.4 + Math.random() * 1.4),
-        life: 0.5,
+        life: 0.48,
       });
     }
   }
@@ -1091,6 +1146,7 @@ export class Runner3DWorld {
       }
       if (tun.mesh.position.z > halfT + 24) {
         this.tunnelGroup.remove(tun.mesh);
+        this._tunnelPool.push(tun.mesh);
         this.tunnels.splice(i, 1);
       }
     }
@@ -1115,13 +1171,23 @@ export class Runner3DWorld {
       while (c.position.z > 20) c.position.z -= 165;
     }
 
-    // 5. 生成前方海港障碍与山洞波次（波间距与远端视野随无上限速度平滑自适应扩展！）
-    const spawnZ = -Math.min(198, 108 + Math.max(0, this.speed - 22) * 1.45);
-    this.scene.fog.far = Math.max(185, Math.abs(spawnZ) + 46);
+    // 5. 生成前方海港迎面车队与山洞波次（由每个编组自身的 _setWaveAdvance 设定精确推进距离，永不重叠断刷！）
+    const spawnZ = -118;
+    this.scene.fog.far = 188;
     this.waveDist -= dz;
     if (this.waveDist <= 0) {
-      this.waveDist = Math.max(28, 14 + this.speed * 0.92);
       this._spawnWave(spawnZ);
+    }
+
+    // 更新迎面列车编组同步触发状态（头车进入前方 78m 视野时整列 3~4 辆迎面车队同步鸣笛启动）
+    for (let i = this.convoys.length - 1; i >= 0; i--) {
+      const cv = this.convoys[i];
+      if (!cv.active && cv.leadTram && cv.leadTram.mesh.position.z >= cv.triggerZ) {
+        cv.active = true;
+      }
+      if (cv.leadTram && cv.leadTram.mesh.position.z > 90) {
+        this.convoys.splice(i, 1);
+      }
     }
 
     // 6. 横向变道、斜坡/跳板登车顶与伏地滑铲（变道与伏低速率随无上限高移速动态加快，极速依然指哪打哪！）
@@ -1150,18 +1216,23 @@ export class Runner3DWorld {
       if (ob.kind !== 'tram') continue;
       const halfL = TRAM_LEN / 2;
 
-      // 车顶吸附：无斜坡车严格要求 posY >= 2.52m（平地跳 1.91m 绝不可上）；带斜坡车若已踏上斜坡中段 (posY >= 1.25m) 则顺滑衔接上车顶
+      // 车顶吸附：无斜坡车要求 posY >= 2.36m（平地跳最高 1.91m 绝不可上，但从 2.86m 车顶横滑跨向相邻迎面列车时丝滑衔接！）
       const roofSnapY = ob.hasRamp ? 1.25 : TRAM_ROOF_SNAP_Y;
-      if (Math.abs(ob.mesh.position.z) <= halfL + 0.42 && this.posY >= roofSnapY) {
+      if (Math.abs(ob.mesh.position.z) <= halfL + 0.45 && this.posY >= roofSnapY) {
         supportY = Math.max(supportY, TRAM_H);
         if (!ob.roofVisited) {
           ob.roofVisited = true;
-          const pts = ob.isMoving ? 18 : 12;
+          this.roofChainCount = (this.roofChainCount || 0) + 1;
+          const pts = (ob.isMoving ? 18 : 12) + Math.min(18, (this.roofChainCount - 1) * 6);
           this.score += pts;
           if (callbacks.onEvent) callbacks.onEvent('run_tram', 1);
           if (callbacks.onScorePop) callbacks.onScorePop();
-          if (ob.isMoving && callbacks.onBanner) {
-            callbacks.onBanner('🚋 登上迎面运动列车顶 · +18分！');
+          if (callbacks.onBanner) {
+            if (this.roofChainCount >= 2) {
+              callbacks.onBanner(`🚋 迎面列车车顶连踏 x${this.roofChainCount} · +${pts}分！`);
+            } else if (ob.isMoving) {
+              callbacks.onBanner('🚋 踏上迎面运动列车顶 · +18分！');
+            }
           }
         }
       }
@@ -1176,6 +1247,14 @@ export class Runner3DWorld {
       }
     }
     this.groundY = supportY;
+    if (this.groundY >= TRAM_H - 0.05) {
+      this.roofCoyoteTimer = 0.22; // 车顶边缘土狼起跳缓冲，跨车顶连跳极其跟手！
+    } else if (this.roofCoyoteTimer > 0) {
+      this.roofCoyoteTimer = Math.max(0, this.roofCoyoteTimer - dt);
+    }
+    if (this.posY <= 0.08 && this.groundY === 0) {
+      this.roofChainCount = 0;
+    }
 
     if (this.posY > this.groundY || this.vy > 0) {
       this.posY += this.vy * dt;
@@ -1387,15 +1466,11 @@ export class Runner3DWorld {
       }
     }
 
-    // 9. 小金鱼（车顶鱼群严格绑定运动列车同步推进）与月光罐头收集（扫掠连续防隧穿）
-    const tramActivateZ = -Math.max(54, this.speed * 1.8);
+    // 9. 小金鱼（车顶鱼群严格跟随迎面车队同步推进）与月光罐头收集（扫掠连续防隧穿）
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
       const prevItemZ = it.mesh.position.z;
-      const itemExtra =
-        it.hostTram && it.hostTram.mesh.position.z < tramActivateZ
-          ? 0
-          : it.extraSpeed || 0;
+      const itemExtra = it.convoy ? (it.convoy.active ? it.convoy.speed : 0) : it.extraSpeed || 0;
       it.mesh.position.z += (this.speed + itemExtra) * dt;
       const currItemZ = it.mesh.position.z;
       it.mesh.rotation.y += dt * 2.8;
@@ -1424,12 +1499,12 @@ export class Runner3DWorld {
       }
     }
 
-    // 10. 精确三维连续扫掠碰撞检测（迎面列车进入视野警戒线后启动冲刺，无上限极速零穿墙）
+    // 10. 精确三维连续扫掠碰撞检测（迎面列车编组同步轰鸣驶来，平地不可跳上车顶，车顶连跑顺畅无阻）
     const isCrouching = (this.crouchBlend > 0.38 || this.slideTimer > 0.15) && airH < 0.72;
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
       const ob = this.obstacles[i];
       const prevZ = ob.mesh.position.z;
-      const activeExtra = ob.isMoving && prevZ >= tramActivateZ ? ob.extraSpeed : 0;
+      const activeExtra = ob.convoy ? (ob.convoy.active ? ob.convoy.speed : 0) : 0;
       const relSpd = this.speed + activeExtra;
       ob.mesh.position.z += relSpd * dt;
       const z = ob.mesh.position.z;
@@ -1591,7 +1666,8 @@ export class Runner3DWorld {
       const p = this.puffs[i];
       p.life -= dt;
       if (p.life <= 0) {
-        this.fxGroup.remove(p.mesh);
+        p.mesh.visible = false;
+        this._puffPool.push(p.mesh);
         this.puffs.splice(i, 1);
         continue;
       }

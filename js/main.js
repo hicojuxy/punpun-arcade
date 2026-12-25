@@ -11,7 +11,7 @@ import {
   isMobileDevice,
 } from './postfx.js?v=11';
 import { RealPunpunActor } from './realcat/actor.js?v=11';
-import { Runner3DWorld } from './runner3d.js?v=12';
+import { Runner3DWorld } from './runner3d.js?v=13';
 import { Flappy3DWorld } from './flappy3d.js?v=11';
 
 const STORAGE = {
@@ -844,7 +844,7 @@ class PunpunIslandArcade {
 
     document.querySelector('.js-poster-title').textContent = isRun ? '胖胖跑酷' : '飞天大胖胖';
     document.querySelector('.js-poster-desc').textContent = isRun
-      ? '120帧慢速起步、无上限随分飙速！灵巧穿梭迎面列车与海岬山洞，借木栈斜坡或弹跳板冲上车顶吃大锦鲤，按 E 破障巨冲！'
+      ? '正统地铁跑酷体验！柔和起步缓慢提速，顺斜坡冲上迎面列车长龙在多辆飞驰车顶连续奔跑连跳，穿越海岬山洞，按 E 破障巨冲！'
       : '120帧晴空滑翔飞越灯塔群岛！钻过金色海风环叠升 x4 暴击倍率，乘七彩海泡泡暖洋流升空，解锁 6 款真猫 3D 装扮。';
 
     const startBtn = document.getElementById('startBtn');
