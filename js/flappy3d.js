@@ -25,7 +25,7 @@ import {
   createSeagullFlock,
   createSunlitMotes,
   grp,
-} from './islandArt.js?v=11';
+} from './islandArt.js?v=12';
 
 const FLOOR_Y = -4.2;
 const CEIL_Y = 5.2;
@@ -250,6 +250,7 @@ export class Flappy3DWorld {
     this.ringBoostTimer = 0;
     this.magnetTimer = 0;
     this.inUpdraft = false;
+    this.revived = false;
 
     this.pipeIndex = 0;
     while (this.pipeGroup.children.length) this.pipeGroup.remove(this.pipeGroup.children[0]);
@@ -301,12 +302,7 @@ export class Flappy3DWorld {
   }
 
   flap() {
-    if (this.state === 'crashed') return;
-    if (this.state === 'paused') {
-      this.state = 'playing';
-      sound.playFlap();
-      return;
-    }
+    if (this.state === 'crashed' || this.state === 'paused') return;
     if (this.state === 'ready') {
       this.state = 'playing';
       this.catY = 0.2;
@@ -814,6 +810,22 @@ export class Flappy3DWorld {
     sound.playShieldSave();
     this._spawnPuffs(CAT_X, this.catY, 0, 14, 0xffe484);
     if (callbacks.onBanner) callbacks.onBanner('月光护盾替胖胖挡下擦撞！');
+  }
+
+  // 花鱼干接着飞：每趟一次。回到最近那座航标的开口高度，闪烁无敌
+  revive() {
+    if (this.state !== 'crashed' || this.revived) return false;
+    this.revived = true;
+    const next = this.pipes.find((p) => p.mesh.position.x > CAT_X - PIPE_R - 1);
+    this.state = 'playing';
+    this.catY = next ? next.gapY : 0.4;
+    this.catVy = 8.2;
+    this.pitchAngle = 0;
+    this.invincibleTimer = 2.4;
+    this.actor.triggerMeow(0.8);
+    sound.playPowerUp(true);
+    this._spawnPuffs(CAT_X, this.catY, 0, 14, 0xffe484);
+    return true;
   }
 
   _crash(callbacks) {

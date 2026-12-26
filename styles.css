@@ -1030,3 +1030,57 @@ kbd {
     justify-content: center;
   }
 }
+
+/* ============ 签到、接着跑与航海日志 ============ */
+.toast-pill {
+  z-index: 80;
+  max-width: 94vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.daily-btn.is-ready {
+  background: #ffb635;
+  color: #1f3346;
+}
+
+.revive-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.log-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.log-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(31, 51, 70, 0.07);
+}
+
+.log-cell span {
+  font-size: 12.5px;
+}
+
+.log-cell b {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.log-cell small {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+@media (max-width: 760px) {
+  .log-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}

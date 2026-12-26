@@ -736,6 +736,25 @@ export function buildMoonlightCan(accentColor = PALETTE.blue) {
   return g;
 }
 
+// 双倍鱼干：两条小金鱼头尾相绕，外圈一道金环，远远就能和单条鱼干分开
+export function buildDoubleFish() {
+  const g = new T.Group();
+  [-1, 1].forEach((s) => {
+    const f = buildGoldenFish();
+    f.position.set(0, s * 0.26, 0);
+    f.rotation.y = s > 0 ? 0 : Math.PI;
+    g.add(f);
+  });
+  if (!matCache.has('double_ring')) {
+    matCache.set(
+      'double_ring',
+      new T.MeshStandardMaterial({ color: 0xffd35a, emissive: 0xffa81f, emissiveIntensity: 0.8, roughness: 0.3 })
+    );
+  }
+  g.add(new T.Mesh(cachedGeo('double_ring', () => new T.TorusGeometry(0.66, 0.055, 10, 32)), matCache.get('double_ring')));
+  return g;
+}
+
 // ============ 7. 新增丰富交互机关与高价值收集物 3D 资产 ============
 
 // 紫金绯红大锦鲤（价值 +5 鱼干 & +25 分）

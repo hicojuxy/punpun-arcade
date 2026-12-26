@@ -11,16 +11,17 @@
   <meta property="og:description" content="真猫胖胖三维毛发模型 × 胖胖群岛海滨灯塔世界，支持四档电影级画质与手机/电脑即点即玩。" />
   <meta property="og:image" content="https://arcade.punpunmaau.com/assets/sticker.jpg" />
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=11" />
+  <link rel="stylesheet" href="./styles.css?v=12" />
   <link rel="modulepreload" href="./js/vendor/three.module.min.js" />
-  <link rel="modulepreload" href="./js/main.js?v=13" />
+  <link rel="modulepreload" href="./js/main.js?v=14" />
   <link rel="modulepreload" href="./js/postfx.js?v=11" />
-  <link rel="modulepreload" href="./js/config.js?v=12" />
+  <link rel="modulepreload" href="./js/config.js?v=13" />
+  <link rel="modulepreload" href="./js/rewards.js?v=14" />
   <link rel="modulepreload" href="./js/audio.js?v=11" />
-  <link rel="modulepreload" href="./js/islandArt.js?v=11" />
-  <link rel="modulepreload" href="./js/runner3d.js?v=13" />
-  <link rel="modulepreload" href="./js/flappy3d.js?v=11" />
-  <link rel="modulepreload" href="./js/realcat/actor.js?v=11" />
+  <link rel="modulepreload" href="./js/islandArt.js?v=12" />
+  <link rel="modulepreload" href="./js/runner3d.js?v=14" />
+  <link rel="modulepreload" href="./js/flappy3d.js?v=12" />
+  <link rel="modulepreload" href="./js/realcat/actor.js?v=12" />
   <link rel="modulepreload" href="./js/realcat/model.js?v=11" />
   <link rel="modulepreload" href="./js/realcat/live.js?v=11" />
   <link rel="modulepreload" href="./js/realcat/down.js?v=11" />
@@ -68,6 +69,7 @@
       <button id="startBtn" type="button" class="main-btn" disabled>正在梳理胖胖毛发…</button>
       <button id="openWardrobeBtn" type="button" class="sub-btn js-btn-wardrobe">👒 海岛衣橱</button>
       <button id="petCatBtn" type="button" class="sub-btn">摸摸胖胖</button>
+      <button id="dailyBtn" type="button" class="sub-btn daily-btn">🎁 签到</button>
     </div>
 
     <!-- 海湾活跃悬赏委托迷你进度条（点击打开衣橱与委托详情） -->
@@ -94,8 +96,6 @@
       <button id="feverDashBtn" type="button" class="fever-dash-btn" hidden>🌊 破障巨冲 <kbd>E</kbd></button>
     </div>
 
-    <div id="toastBanner" class="toast-pill" hidden></div>
-
     <!-- 触屏与鼠标辅助软键（跑酷四向轻巧圆键，仅跑酷模式显示） -->
     <div id="touchPad" class="touch-dpad" hidden>
       <button type="button" class="pad-key js-run-left" aria-label="左移">←</button>
@@ -104,6 +104,9 @@
       <button type="button" class="pad-key js-run-right" aria-label="右移">→</button>
     </div>
   </div>
+
+  <!-- 提示条放在 HUD 外面，标题画面和衣橱里也看得见 -->
+  <div id="toastBanner" class="toast-pill" role="status" hidden></div>
 
   <!-- ============ 航空信封边框弹窗 1：暂停与画质调节 ============ -->
   <div id="pauseModal" class="dialog-mask" hidden>
@@ -156,6 +159,9 @@
           </div>
         </div>
 
+        <h3 class="sec-title">航海日志</h3>
+        <div id="logGrid" class="log-grid"></div>
+
         <h3 class="sec-title">海滨跑酷邮戳（最高 <span class="js-best-run">0</span> 分）</h3>
         <div id="runMedalGrid" class="medal-grid"></div>
 
@@ -192,6 +198,7 @@
       </div>
 
       <div class="btn-stack">
+        <button id="reviveBtn" type="button" class="main-btn revive-btn">花鱼干接着跑</button>
         <button id="playAgainBtn" type="button" class="main-btn">再来一趟 <kbd>空格</kbd></button>
         <button id="switchModeResultBtn" type="button" class="sub-btn">去玩「晴空飞跃」</button>
         <button id="savePostcardBtn" type="button" class="sub-btn">导出带三维画面的明信片 PNG</button>
@@ -244,6 +251,6 @@
       }
     }, true);
   </script>
-  <script type="module" src="./js/main.js?v=13"></script>
+  <script type="module" src="./js/main.js?v=14"></script>
 </body>
 </html>

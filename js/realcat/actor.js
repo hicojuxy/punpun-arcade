@@ -56,6 +56,8 @@ export class RealPunpunActor {
     this.cosmeticId = 'none';
     this.headCosmetics = this._buildHeadCosmetics();
     this.neckSailor = this._buildSailorScarf();
+    this.neckBell = this._buildBellCollar();
+    this.neckBell.visible = false;
   }
 
   async load(tier = 'mid', onProgress = null) {
@@ -100,6 +102,7 @@ export class RealPunpunActor {
       if (this.copter.parent) this.copter.parent.remove(this.copter);
       if (this.headCosmetics.parent) this.headCosmetics.parent.remove(this.headCosmetics);
       if (this.neckSailor.parent) this.neckSailor.parent.remove(this.neckSailor);
+      if (this.neckBell.parent) this.neckBell.parent.remove(this.neckBell);
       this.poseOffset.remove(this.cat.root);
     }
 
@@ -115,6 +118,7 @@ export class RealPunpunActor {
     // 挂载海岛衣橱头部与颈部 3D 装扮
     this.cat.head.add(this.headCosmetics);
     this.cat.root.add(this.neckSailor);
+    this.cat.root.add(this.neckBell);
     this.setCosmetic(this.cosmeticId);
 
     this.ready = true;
@@ -441,7 +445,77 @@ export class RealPunpunActor {
     crown.add(frontGem);
     wrap.add(crown);
 
+    // 5. 圣诞帽 (santa)：帽身分三截往一边歪，帽尖坠着绒球
+    const santa = new T.Group();
+    santa.name = 'santa';
+    santa.position.set(0, 0.55, -0.04);
+    santa.rotation.x = -0.14;
+    const feltMat = new T.MeshStandardMaterial({ color: 0xd42f2f, roughness: 0.85 });
+    const fluffMat = new T.MeshStandardMaterial({ color: 0xfffaf0, roughness: 0.95 });
+    const cuff = new T.Mesh(new T.TorusGeometry(0.285, 0.068, 12, 28), fluffMat);
+    cuff.rotation.x = Math.PI / 2;
+    santa.add(cuff);
+    [
+      [0.2, 0.28, 0.2, 0, 0.1, 0],
+      [0.12, 0.2, 0.18, 0.045, 0.27, -0.3],
+      [0.05, 0.12, 0.17, 0.14, 0.39, -0.85],
+    ].forEach(([top, bottom, h, x, y, tilt]) => {
+      const part = new T.Mesh(new T.CylinderGeometry(top, bottom, h, 20), feltMat);
+      part.position.set(x, y, 0);
+      part.rotation.z = tilt;
+      santa.add(part);
+    });
+    const pom = new T.Mesh(new T.SphereGeometry(0.085, 14, 12), fluffMat);
+    pom.position.set(0.25, 0.42, 0);
+    santa.add(pom);
+    wrap.add(santa);
+
+    // 6. 星星巫师帽 (wizard)
+    const wizard = new T.Group();
+    wizard.name = 'wizard';
+    wizard.position.set(0, 0.56, -0.05);
+    wizard.rotation.x = -0.16;
+    const nightMat = new T.MeshStandardMaterial({ color: 0x2b3a78, roughness: 0.7 });
+    const starMat = new T.MeshStandardMaterial({ color: 0xffd35a, emissive: 0x7a5200, emissiveIntensity: 0.4, roughness: 0.4 });
+    const wBrim = new T.Mesh(new T.CylinderGeometry(0.45, 0.48, 0.035, 26), nightMat);
+    const wBody = new T.Mesh(new T.ConeGeometry(0.28, 0.62, 24), nightMat);
+    wBody.position.y = 0.32;
+    const wBand = new T.Mesh(new T.CylinderGeometry(0.272, 0.285, 0.06, 24), starMat);
+    wBand.position.y = 0.05;
+    wizard.add(wBrim, wBody, wBand);
+    [[0.35, 0.2, 0.05], [-0.5, 0.31, 0.042], [0.1, 0.42, 0.034], [2.4, 0.24, 0.05], [3.6, 0.36, 0.04]].forEach(([a, y, r]) => {
+      const star = new T.Mesh(new T.OctahedronGeometry(r, 0), starMat);
+      const d = 0.28 * (1 - y / 0.64) + 0.015;
+      star.position.set(Math.sin(a) * d, y, Math.cos(a) * d);
+      star.scale.z = 0.5;
+      star.rotation.y = a;
+      wizard.add(star);
+    });
+    wrap.add(wizard);
+
     return wrap;
+  }
+
+  // 红编绳铃铛项圈，和水手领巾一样挂在颈部
+  _buildBellCollar() {
+    const g = new T.Group();
+    g.name = 'bell';
+    const cordMat = new T.MeshStandardMaterial({ color: 0xc92f2a, roughness: 0.7 });
+    const brassMat = new T.MeshStandardMaterial({ color: 0xffc940, roughness: 0.25, metalness: 0.6 });
+    const darkMat = new T.MeshStandardMaterial({ color: 0x4a3010, roughness: 0.6 });
+    const cord = new T.Mesh(new T.TorusGeometry(0.67, 0.05, 10, 36), cordMat);
+    cord.rotation.x = Math.PI / 2 + 0.5;
+    cord.position.z = -0.12;
+    cord.scale.set(1.0, 0.95, 1);
+    const bell = new T.Mesh(new T.SphereGeometry(0.13, 18, 14), brassMat);
+    bell.position.set(0, -0.42, 0.45);
+    const lip = new T.Mesh(new T.TorusGeometry(0.128, 0.02, 8, 24), brassMat);
+    lip.rotation.x = Math.PI / 2;
+    lip.position.copy(bell.position);
+    const slot = new T.Mesh(new T.BoxGeometry(0.15, 0.022, 0.05), darkMat);
+    slot.position.set(0, -0.48, 0.55);
+    g.add(cord, bell, lip, slot);
+    return g;
   }
 
   _buildSailorScarf() {
@@ -485,6 +559,7 @@ export class RealPunpunActor {
       child.visible = child.name === this.cosmeticId;
     }
     this.neckSailor.visible = this.cosmeticId === 'sailor';
+    this.neckBell.visible = this.cosmeticId === 'bell';
   }
   triggerMeow(duration = 0.85) {
     this.meowTimer = duration;
@@ -580,7 +655,8 @@ export class RealPunpunActor {
     if (copter) {
       // 戴草帽或皇冠时自动微抬竹蜻蜓高度，确保两者叠戴精致不穿模
       const tallHat = this.cosmeticId === 'straw_hat' || this.cosmeticId === 'crown';
-      this.copter.position.y = tallHat ? 0.79 : 0.59;
+      // 尖帽子更高，竹蜻蜓要架到帽尖上面
+      this.copter.position.y = this.cosmeticId === 'wizard' ? 1.17 : this.cosmeticId === 'santa' ? 1.02 : tallHat ? 0.79 : 0.59;
       if (this.rotor) this.rotor.rotation.y += copterSpeed * dt;
     }
     this.shieldRing.visible = shield;
@@ -594,14 +670,15 @@ export class RealPunpunActor {
       this.feverAura.scale.set(pulse, 1, pulse);
     }
 
-    // 水手领巾动态跟随新版真猫饱满颈胸高度与俯伏姿态
-    if (this.neckSailor.visible && this.cat && this.cat.head) {
-      this.neckSailor.position.set(
+    // 领巾和铃铛动态跟随新版真猫饱满颈胸高度与俯伏姿态
+    const neck = this.neckBell.visible ? this.neckBell : this.neckSailor;
+    if (neck.visible && this.cat && this.cat.head) {
+      neck.position.set(
         this.cat.head.position.x * 0.55,
         this.cat.head.position.y - 0.34,
         this.cat.head.position.z - 0.16
       );
-      this.neckSailor.rotation.y = this.cat.head.rotation.y * 0.45;
+      neck.rotation.y = this.cat.head.rotation.y * 0.45;
     }
   }
 }

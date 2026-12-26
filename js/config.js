@@ -99,7 +99,7 @@ export const MEDALS = {
   ],
 };
 
-// ====== 跨模式共享：海岛衣橱 6 款真猫可穿戴 3D 立体装扮 ======
+// ====== 跨模式共享：海岛衣橱 9 款真猫可穿戴 3D 立体装扮 ======
 export const COSMETICS = [
   {
     id: 'none',
@@ -123,6 +123,13 @@ export const COSMETICS = [
     desc: '深海蓝白条纹水手披肩领巾配黄铜小船锚徽章，精神抖擞巡航海岸线。',
   },
   {
+    id: 'bell',
+    name: '红绳铃铛',
+    icon: '🔔',
+    cost: 75,
+    desc: '一圈红编绳挂着黄铜大铃铛，跑起来跟着脖子一晃一晃。',
+  },
+  {
     id: 'aviator',
     name: '王牌风镜',
     icon: '🥽',
@@ -130,11 +137,25 @@ export const COSMETICS = [
     desc: '架在额头虎斑上的复古黄铜飞行护目镜，宝石蓝凸镜片折射海天云影。',
   },
   {
+    id: 'santa',
+    name: '圣诞帽',
+    icon: '🎅',
+    cost: 120,
+    desc: '红绒尖帽翻着一圈白毛边，帽尖的绒球耷拉到一边。',
+  },
+  {
     id: 'sakura',
     name: '樱花花环',
     icon: '🌸',
     cost: 145,
     desc: '五朵粉白立体樱花与嫩绿新叶编成的春日花冠，奔跑飞跃自带治愈气息。',
+  },
+  {
+    id: 'wizard',
+    name: '星星巫师帽',
+    icon: '🧙',
+    cost: 180,
+    desc: '深蓝宽檐高帽，钉着几颗黄星星。对着灯塔念咒，灯不会亮。',
   },
   {
     id: 'crown',
@@ -206,6 +227,26 @@ export const QUEST_POOL = [
     event: 'run_tram',
     target: 3,
     reward: 40,
+  },
+  {
+    id: 'run_smash_8',
+    mode: 'run',
+    icon: '💥',
+    title: '拆迁大队长',
+    desc: '跑酷用破障巨冲撞飞 8 个路障',
+    event: 'run_smash',
+    target: 8,
+    reward: 70,
+  },
+  {
+    id: 'flap_ring_8',
+    mode: 'flap',
+    icon: '🌀',
+    title: '风环收藏家',
+    desc: '飞天模式钻过 8 个金色海风环',
+    event: 'flap_ring',
+    target: 8,
+    reward: 70,
   },
   {
     id: 'run_tunnel_2',

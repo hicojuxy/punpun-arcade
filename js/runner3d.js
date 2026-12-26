@@ -11,6 +11,7 @@ import {
   applyDayCycle,
   buildBeachUmbrellaPad,
   buildCoastalTunnel,
+  buildDoubleFish,
   buildGoldenFish,
   buildGrandLighthouse,
   buildIslandCottage,
@@ -33,7 +34,7 @@ import {
   sharedTunnelLampGlow,
   sharedWindowGlass,
   updateWindGrassTime,
-} from './islandArt.js?v=11';
+} from './islandArt.js?v=12';
 
 const LANES = [-2.35, 0, 2.35];
 // 经典《地铁跑酷》高挑列车高度 (2.86m)：平地普通一跳（最高 1.91m）绝对蹦不上列车车顶！
@@ -53,6 +54,9 @@ const CORE_ACCEL_GAIN = 11.5;
 const CORE_SCORE_SCALE = 2600;
 const LOG_ENDLESS_GAIN = 3.2;
 const LOG_SCORE_SCALE = 3500;
+
+const TUNNEL_FOG = new T.Color(0x2a2420);
+const DOUBLE_FISH_SECONDS = 10;
 
 const FLAT_JUMP_VY = 11.4;      // 平地跳跃初速 -> 峰值 1.911m（轻松跨过 1.04m 矮箱，但平地绝对跳不上 2.86m 列车）
 const FLAT_GRAVITY = 34.0;
@@ -359,6 +363,8 @@ export class Runner3DWorld {
     this.highBounceAir = false;
     this.speedPadTimer = 0;
     this.magnetTimer = 0;
+    this.doubleTimer = 0;
+    this.revived = false;
     this.boostTimer = 0;
     this.invincibleTimer = 0;
     this.camShake = 0;
@@ -441,7 +447,7 @@ export class Runner3DWorld {
   }
 
   moveLane(delta) {
-    if (this.state === 'crashed') return;
+    if (this.state === 'crashed' || this.state === 'paused') return;
     this.startRun();
     if (this.state !== 'playing') return;
 
@@ -459,7 +465,7 @@ export class Runner3DWorld {
   }
 
   jump() {
-    if (this.state === 'crashed') return;
+    if (this.state === 'crashed' || this.state === 'paused') return;
     const justStarted = this.startRun();
     if (this.state !== 'playing') return;
     if (justStarted) return;
@@ -485,7 +491,7 @@ export class Runner3DWorld {
   }
 
   slide() {
-    if (this.state === 'crashed') return;
+    if (this.state === 'crashed' || this.state === 'paused') return;
     const justStarted = this.startRun();
     if (this.state !== 'playing' || justStarted) return;
 
@@ -593,8 +599,9 @@ export class Runner3DWorld {
 
     // 月光罐头道具（吸金磁铁 / 海浪冲浪板）放在当前地面安全走廊，平地或车顶落点皆可顺手拾取
     if (this.waveIndex % 4 === 3) {
-      const kind = !this.hasHoverboard && this.feverTimer <= 0 && Math.random() < 0.48 ? 'board' : 'magnet';
-      const can = buildMoonlightCan(kind === 'board' ? PALETTE.blue : PALETTE.red);
+      const roll = Math.random();
+      const kind = !this.hasHoverboard && this.feverTimer <= 0 && roll < 0.42 ? 'board' : roll < 0.72 ? 'magnet' : 'double';
+      const can = kind === 'double' ? buildDoubleFish() : buildMoonlightCan(kind === 'board' ? PALETTE.blue : PALETTE.red);
       can.position.set(LANES[this.lastSafeLane], 0.82, minZ - 5.5);
       this.itemGroup.add(can);
       this.items.push({ mesh: can, kind, collected: false });
@@ -1153,7 +1160,7 @@ export class Runner3DWorld {
     const targetTunnelBlend = insideAnyTunnel ? 1 : 0;
     this.tunnelBlend += (targetTunnelBlend - this.tunnelBlend) * (1 - Math.exp(-6.5 * dt));
     if (this.tunnelBlend > 0.01) {
-      this.scene.fog.color.lerp(new T.Color(0x2a2420), this.tunnelBlend * 0.68);
+      this.scene.fog.color.lerp(TUNNEL_FOG, this.tunnelBlend * 0.68);
       this.hemiLight.intensity *= 1 - this.tunnelBlend * 0.42;
       this.sunLight.intensity *= 1 - this.tunnelBlend * 0.52;
     }
@@ -1185,7 +1192,8 @@ export class Runner3DWorld {
       if (!cv.active && cv.leadTram && cv.leadTram.mesh.position.z >= cv.triggerZ) {
         cv.active = true;
       }
-      if (cv.leadTram && cv.leadTram.mesh.position.z > 90) {
+      // 名单只管发车，发过车就划掉，不然跑得越久攒得越多
+      if (cv.active) {
         this.convoys.splice(i, 1);
       }
     }
@@ -1197,6 +1205,7 @@ export class Runner3DWorld {
     this.leanRoll += ((targetX - this.posX) * -0.14 - this.leanRoll) * (1 - Math.exp(-14 * speedAgility * dt));
 
     if (this.magnetTimer > 0) this.magnetTimer = Math.max(0, this.magnetTimer - dt);
+    if (this.doubleTimer > 0) this.doubleTimer = Math.max(0, this.doubleTimer - dt);
     if (this.invincibleTimer > 0) this.invincibleTimer = Math.max(0, this.invincibleTimer - dt);
     if (this.snackComboTimer > 0) {
       this.snackComboTimer -= dt;
@@ -1428,12 +1437,11 @@ export class Runner3DWorld {
       ) {
         kg.stolen = true;
         if (kg.mesh.userData.koi) kg.mesh.userData.koi.visible = false;
-        this.snacksTotal += 5;
         this.score += 30;
         sound.playPowerUp(false);
         this._spawnPuffs(kg.mesh.position.x, kg.mesh.position.y, 0, 12, 0xff875c);
         this._chargeBoardFromFish(5, callbacks);
-        if (callbacks.onFishGain) callbacks.onFishGain(5);
+        this._gainFish(5, callbacks);
         if (callbacks.onEvent) {
           callbacks.onEvent('run_fish', 5);
           callbacks.onEvent('any_fish', 5);
@@ -1535,11 +1543,10 @@ export class Runner3DWorld {
             life: 1.1,
           });
           this.score += 20;
-          this.snacksTotal += 1;
           this.camShake = 0.75;
           sound.playSmash();
           this._spawnPuffs(this.posX, this.posY + 0.9, -1.0, 12, 0xffe066);
-          if (callbacks.onFishGain) callbacks.onFishGain(1);
+          this._gainFish(1, callbacks);
           if (callbacks.onEvent) {
             callbacks.onEvent('run_smash', 1);
             callbacks.onEvent('run_fish', 1);
@@ -1615,12 +1622,58 @@ export class Runner3DWorld {
     }
   }
 
+  // 双倍鱼干生效时，进金库和本局计数都翻倍；委托和冲浪板充能仍按实际条数算
+  _gainFish(amount, callbacks) {
+    const n = this.doubleTimer > 0 ? amount * 2 : amount;
+    this.snacksTotal += n;
+    if (callbacks.onFishGain) callbacks.onFishGain(n);
+  }
+
+  // 花鱼干接着跑：每趟一次。清掉眼前的路障，闪烁无敌两秒多
+  revive() {
+    if (this.state !== 'crashed' || this.revived) return false;
+    this.revived = true;
+    for (let i = this.obstacles.length - 1; i >= 0; i--) {
+      const ob = this.obstacles[i];
+      if (ob.mesh.position.z < -30) continue;
+      // 头车被清掉的话，后面的车队不会再收到发车信号，这里直接替它发车
+      if (ob.convoy && ob.convoy.leadTram === ob) ob.convoy.active = true;
+      this.obstacleGroup.remove(ob.mesh);
+      this.obstacles.splice(i, 1);
+    }
+    // 车没了，原本铺在车顶的鱼干也收走，不然会悬在半空
+    this.items = this.items.filter((it) => {
+      const keep = !it.convoy || it.mesh.position.z < -30;
+      if (!keep) this.itemGroup.remove(it.mesh);
+      return keep;
+    });
+    this.convoys = this.convoys.filter((cv) => !cv.leadTram || this.obstacles.includes(cv.leadTram));
+    this.state = 'playing';
+    this.posY = 0;
+    this.groundY = 0;
+    this.vy = 0;
+    this.isJumping = false;
+    this.highBounceAir = false;
+    this.slideTimer = 0;
+    this.speed = START_SPEED;
+    this.invincibleTimer = 2.4;
+    this.actor.triggerMeow(0.8);
+    sound.playPowerUp(true);
+    this._spawnPuffs(this.posX, 0.7, 0, 14, 0xffefb4);
+    return true;
+  }
+
   _collectItem(it, callbacks) {
     if (it.kind === 'magnet') {
       this.magnetTimer = 8.0;
       sound.playPowerUp(true);
       this._spawnPuffs(this.posX, this.posY + 0.8, 0, 10, 0xffb635);
       if (callbacks.onBanner) callbacks.onBanner('🧲 月光磁力罐头 · 三道鱼干自动飞来！');
+    } else if (it.kind === 'double') {
+      this.doubleTimer = DOUBLE_FISH_SECONDS;
+      sound.playPowerUp(true);
+      this._spawnPuffs(this.posX, this.posY + 0.8, 0, 10, 0xffd35a);
+      if (callbacks.onBanner) callbacks.onBanner(`🐟🐟 双倍鱼干 · ${DOUBLE_FISH_SECONDS} 秒内每条算两条！`);
     } else if (it.kind === 'board') {
       this.hasHoverboard = true;
       this.boardCharge = this.boardChargeTarget;
@@ -1628,14 +1681,13 @@ export class Runner3DWorld {
       this._spawnPuffs(this.posX, this.posY + 0.7, 0, 10, 0x8ce99a);
       if (callbacks.onBanner) callbacks.onBanner('🏄 踩上海浪冲浪板 · 按 E 可主动开启破障巨冲！');
     } else if (it.kind === 'koi') {
-      this.snacksTotal += 5;
       this.score += 25;
       this.snackCombo += 2;
       this.snackComboTimer = 1.3;
       sound.playPowerUp(false);
       this._spawnPuffs(it.mesh.position.x, it.mesh.position.y, 0, 10, 0xff7b54);
       this._chargeBoardFromFish(5, callbacks);
-      if (callbacks.onFishGain) callbacks.onFishGain(5);
+      this._gainFish(5, callbacks);
       if (callbacks.onEvent) {
         callbacks.onEvent('run_fish', 5);
         callbacks.onEvent('any_fish', 5);
@@ -1644,7 +1696,6 @@ export class Runner3DWorld {
       if (callbacks.onScorePop) callbacks.onScorePop();
       if (callbacks.onBanner) callbacks.onBanner('🎏 捕获云端紫金大锦鲤 · +25分 +5鱼干！');
     } else {
-      this.snacksTotal++;
       this.score += 5;
       this.snackCombo++;
       this.snackComboTimer = 1.1;
@@ -1652,7 +1703,7 @@ export class Runner3DWorld {
       this._spawnPuffs(it.mesh.position.x, it.mesh.position.y, 0, 4, 0xffe484);
 
       this._chargeBoardFromFish(1, callbacks);
-      if (callbacks.onFishGain) callbacks.onFishGain(1);
+      this._gainFish(1, callbacks);
       if (callbacks.onEvent) {
         callbacks.onEvent('run_fish', 1);
         callbacks.onEvent('any_fish', 1);
