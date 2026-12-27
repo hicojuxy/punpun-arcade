@@ -21,14 +21,15 @@ import {
   isMobileDevice,
 } from './postfx.js?v=11';
 import { RealPunpunActor } from './realcat/actor.js?v=12';
-import { Runner3DWorld } from './runner3d.js?v=14';
-import { Flappy3DWorld } from './flappy3d.js?v=12';
+import { Runner3DWorld } from './runner3d.js?v=15';
+import { Flappy3DWorld } from './flappy3d.js?v=13';
 
 const STORAGE = {
   BEST_FLAP: 'punpun_arcade_best_flap_v1',
   BEST_RUN: 'punpun_arcade_best_run_v1',
   QUALITY: 'punpun_arcade_quality_v1',
   FPS_TARGET: 'punpun_arcade_fps_target_v1',
+  NIGHT_MODE: 'punpun_arcade_night_mode_v1',
   FISH_BANK: 'punpun_arcade_fish_bank_v1',
   COSMETICS_UNLOCKED: 'punpun_arcade_cosmetics_v1',
   COSMETIC_EQUIPPED: 'punpun_arcade_equipped_v1',
@@ -134,6 +135,13 @@ class PunpunIslandArcade {
     this.qualityId = this.userPinnedQuality ? savedQ : detectOptimalQuality(this.renderer);
     // 默认开启 120 帧极速高刷模式（支持切换 120 / 60）
     this.targetFps = parseInt(safeGet(STORAGE.FPS_TARGET, '120'), 10) === 60 ? 60 : 120;
+    const savedNight = safeGet(STORAGE.NIGHT_MODE, '');
+    this.nightMode =
+      savedNight === '1'
+        ? true
+        : savedNight === '0'
+          ? false
+          : Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
     this.liveFps = this.targetFps;
     this.dynamicDprScale = 1.0;
     this.fpsAccum = 0;
@@ -150,6 +158,7 @@ class PunpunIslandArcade {
     this.swipedOnce = false;
 
     this.applyQuality(this.qualityId, false);
+    this.setNightMode(this.nightMode, false);
     this.bindUI();
     this.bindInputs();
     this.switchMode(this.mode, false);
@@ -258,6 +267,37 @@ class PunpunIslandArcade {
     });
     document.querySelectorAll('.fps-pill[data-fps]').forEach((pill) => {
       pill.classList.toggle('is-active', Number(pill.getAttribute('data-fps')) === this.targetFps);
+    });
+    this.syncThemeUI();
+  }
+
+  setNightMode(on, notify = true) {
+    this.nightMode = Boolean(on);
+    document.documentElement.dataset.theme = this.nightMode ? 'dark' : 'light';
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', this.nightMode ? '#0c1842' : '#2f95d8');
+    this.runWorld.setNightMode(this.nightMode);
+    this.flapWorld.setNightMode(this.nightMode);
+    this.syncThemeUI();
+    if (notify) {
+      safeSet(STORAGE.NIGHT_MODE, this.nightMode ? '1' : '0');
+      this.showToast(
+        this.nightMode
+          ? '🌙 已开启护眼黑夜模式 · 星夜灯塔常亮不伤眼'
+          : '☀️ 已恢复晴空昼夜自然轮转'
+      );
+    }
+  }
+
+  syncThemeUI() {
+    document.querySelectorAll('.js-btn-theme').forEach((btn) => {
+      btn.textContent = this.nightMode ? '☀️ 日间' : '🌙 夜间';
+      btn.classList.toggle('is-night-on', this.nightMode);
+      btn.setAttribute('aria-pressed', String(this.nightMode));
+    });
+    document.querySelectorAll('.theme-pill[data-theme-mode]').forEach((pill) => {
+      const wantNight = pill.getAttribute('data-theme-mode') === 'night';
+      pill.classList.toggle('is-active', wantNight === this.nightMode);
     });
   }
 
@@ -629,6 +669,20 @@ class PunpunIslandArcade {
       });
     });
 
+    document.querySelectorAll('.js-btn-theme').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playClick();
+        this.setNightMode(!this.nightMode, true);
+      });
+    });
+
+    document.querySelectorAll('.theme-pill[data-theme-mode]').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        sound.playClick();
+        this.setNightMode(pill.getAttribute('data-theme-mode') === 'night', true);
+      });
+    });
+
     document.querySelectorAll('.fps-pill[data-fps]').forEach((pill) => {
       pill.addEventListener('click', () => {
         sound.playClick();
@@ -867,6 +921,12 @@ class PunpunIslandArcade {
         return;
       }
 
+      if (e.code === 'KeyN' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        sound.playClick();
+        this.setNightMode(!this.nightMode, true);
+        return;
+      }
+
       if (e.code === 'KeyP' || e.code === 'Escape') {
         if (this.activeWorld.state === 'playing' || this.activeWorld.state === 'paused') {
           this.togglePause();
@@ -942,8 +1002,8 @@ class PunpunIslandArcade {
     }
 
     document.querySelector('.js-keys-tip').innerHTML = isRun
-      ? '电脑：<kbd>A</kbd><kbd>D</kbd> 变道，<kbd>空格</kbd>/<kbd>W</kbd> 跳，<kbd>S</kbd>/<kbd>↓</kbd> 伏地，<kbd>E</kbd> 破障巨冲 · 手机：滑动与点按大招'
-      : '电脑：<kbd>空格</kbd>/<kbd>W</kbd>/<kbd>↑</kbd> 升空，<kbd>S</kbd>/<kbd>↓</kbd> 收腹速降钻风环 · 手机：点击升空、下滑速降';
+      ? '电脑：<kbd>A</kbd><kbd>D</kbd> 变道，<kbd>空格</kbd>/<kbd>W</kbd> 跳，<kbd>S</kbd>/<kbd>↓</kbd> 伏地，<kbd>E</kbd> 巨冲，<kbd>N</kbd> 黑夜模式 · 手机：滑动操控'
+      : '电脑：<kbd>空格</kbd>/<kbd>W</kbd>/<kbd>↑</kbd> 升空，<kbd>S</kbd>/<kbd>↓</kbd> 速降钻风环，<kbd>N</kbd> 黑夜模式 · 手机：点击升空、下滑速降';
 
     document.getElementById('shieldTitle').textContent = isRun ? '冲浪板 / 巨冲' : '月光环护盾';
     this.syncSoundLabel();

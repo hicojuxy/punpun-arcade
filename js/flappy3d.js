@@ -42,6 +42,7 @@ export class Flappy3DWorld {
     this.camera = new T.PerspectiveCamera(44, 1, 0.15, 250);
     this.sunWorldPos = new T.Vector3(-55, 72, -135);
     this.nightLevel = 0;
+    this.forceNight = false;
 
     this._setupLights();
     this.sky = createAtmosphericSky(this.scene, 210);
@@ -211,6 +212,23 @@ export class Flappy3DWorld {
     this.gaze.y = Math.max(-1, Math.min(1, ny));
   }
 
+  _applySkyLighting() {
+    this.nightLevel = applyDayCycle(this.forceNight ? 1 : Math.min(1, this.score / 56), {
+      skyMat: this.sky.skyMat,
+      seaMat: this.baySeaMat,
+      fog: this.scene.fog,
+      sunLight: this.sunLight,
+      hemiLight: this.hemiLight,
+      outSunWorld: this.sunWorldPos,
+    });
+    return this.nightLevel;
+  }
+
+  setNightMode(on) {
+    this.forceNight = Boolean(on);
+    this._applySkyLighting();
+  }
+
   attachActor() {
     this.actor.attachTo(this.scene);
   }
@@ -263,14 +281,7 @@ export class Flappy3DWorld {
     this.items = [];
     this.puffs = [];
 
-    this.nightLevel = applyDayCycle(0, {
-      skyMat: this.sky.skyMat,
-      seaMat: this.baySeaMat,
-      fog: this.scene.fog,
-      sunLight: this.sunLight,
-      hemiLight: this.hemiLight,
-      outSunWorld: this.sunWorldPos,
-    });
+    this._applySkyLighting();
 
     // 主菜单近景肖像机位：真猫胖胖趴坐在阳光海湾木栈桥上，身后是碧海邮船与灯塔岛！
     this.attachActor();
@@ -469,7 +480,7 @@ export class Flappy3DWorld {
           look: this.gaze.x * 0.55 + Math.sin(this.elapsed * 0.9) * 0.08,
           tilt: this.gaze.y * 0.18 + 0.04,
         },
-        { surfboard: false, copter: true, copterSpeed: 18, shield: false }
+        { surfboard: false, copter: true, copterSpeed: 18, shield: false, nightLevel: this.nightLevel }
       );
       return;
     }
@@ -484,7 +495,7 @@ export class Flappy3DWorld {
       this.actor.updatePose(
         dt,
         { sit: 1, lounge: 0.3, look: -0.3, tilt: 0.16 },
-        { surfboard: false, copter: true, copterSpeed: 3, shield: false }
+        { surfboard: false, copter: true, copterSpeed: 3, shield: false, nightLevel: this.nightLevel }
       );
       return;
     }
@@ -509,14 +520,7 @@ export class Flappy3DWorld {
     const dx = speed * dt;
 
     this._scrollPanorama(dx);
-    this.nightLevel = applyDayCycle(Math.min(1, this.score / 56), {
-      skyMat: this.sky.skyMat,
-      seaMat: this.baySeaMat,
-      fog: this.scene.fog,
-      sunLight: this.sunLight,
-      hemiLight: this.hemiLight,
-      outSunWorld: this.sunWorldPos,
-    });
+    this._applySkyLighting();
 
     // 更新海面七彩泡泡上升洋流柱与柔和浮力托举
     this.inUpdraft = false;

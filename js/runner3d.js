@@ -82,6 +82,7 @@ export class Runner3DWorld {
     this.camera = new T.PerspectiveCamera(52, 1, 0.15, 340);
     this.sunWorldPos = new T.Vector3(-68, 76, -148);
     this.nightLevel = 0;
+    this.forceNight = false;
     this.grassPatches = [];
 
     this._setupLights();
@@ -313,6 +314,28 @@ export class Runner3DWorld {
     this.gaze.y = Math.max(-1, Math.min(1, ny));
   }
 
+  _applySkyLighting() {
+    const dayProg = this.forceNight ? 1 : Math.min(1, this.score / 1200);
+    const nightLevel = applyDayCycle(dayProg, {
+      skyMat: this.sky.skyMat,
+      seaMat: this.sea.seaMat,
+      fog: this.scene.fog,
+      sunLight: this.sunLight,
+      hemiLight: this.hemiLight,
+      outSunWorld: this.sunWorldPos,
+    });
+    this.nightLevel = nightLevel;
+    if (this.lighthouse?.userData.beamMat) {
+      this.lighthouse.userData.beamMat.opacity = 0.04 + nightLevel * 0.32;
+    }
+    return nightLevel;
+  }
+
+  setNightMode(on) {
+    this.forceNight = Boolean(on);
+    this._applySkyLighting();
+  }
+
   attachActor() {
     this.actor.attachTo(this.scene);
   }
@@ -394,14 +417,7 @@ export class Runner3DWorld {
     this.items = [];
     this.puffs = [];
 
-    this.nightLevel = applyDayCycle(0, {
-      skyMat: this.sky.skyMat,
-      seaMat: this.sea.seaMat,
-      fog: this.scene.fog,
-      sunLight: this.sunLight,
-      hemiLight: this.hemiLight,
-      outSunWorld: this.sunWorldPos,
-    });
+    this._applySkyLighting();
 
     // 主菜单近景肖像机位：真猫胖胖在海岸木栈道上趴坐面向镜头，大海灯塔与木屋环绕身后！
     this.attachActor();
@@ -1087,7 +1103,7 @@ export class Runner3DWorld {
           look: this.gaze.x * 0.55 + Math.sin(this.elapsed * 0.9) * 0.08,
           tilt: this.gaze.y * 0.18 + 0.04,
         },
-        { surfboard: false, copter: false, shield: false }
+        { surfboard: false, copter: false, shield: false, nightLevel: this.nightLevel }
       );
       return;
     }
@@ -1097,7 +1113,7 @@ export class Runner3DWorld {
       this.actor.updatePose(
         dt,
         { sit: 1, lounge: 0.3, pace: 0, look: -0.25, tilt: 0.15 },
-        { surfboard: false, copter: false, shield: false }
+        { surfboard: false, copter: false, shield: false, nightLevel: this.nightLevel }
       );
       return;
     }
@@ -1119,20 +1135,8 @@ export class Runner3DWorld {
       this.distAcc -= pts;
     }
 
-    // 随分数从正午碧海 (0分) 渐入落日橘海 (500分) 与繁星灯塔之夜 (1100分)
-    const dayProg = Math.min(1, this.score / 1200);
-    const nightLevel = applyDayCycle(dayProg, {
-      skyMat: this.sky.skyMat,
-      seaMat: this.sea.seaMat,
-      fog: this.scene.fog,
-      sunLight: this.sunLight,
-      hemiLight: this.hemiLight,
-      outSunWorld: this.sunWorldPos,
-    });
-    this.nightLevel = nightLevel;
-    if (this.lighthouse?.userData.beamMat) {
-      this.lighthouse.userData.beamMat.opacity = 0.04 + nightLevel * 0.32;
-    }
+    // 随分数从正午碧海 (0分) 渐入落日橘海 (500分) 与繁星灯塔之夜 (1100分)；开启黑夜模式时全程锁定护眼星夜
+    this._applySkyLighting();
 
     // 3.5 海岬山洞隧道推进与进出洞沉浸式岩洞光影切换！
     let insideAnyTunnel = false;

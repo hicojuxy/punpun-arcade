@@ -75,3 +75,16 @@ test('飞天：接着飞从开口高度出发，暂停时拍翅膀无效', () =>
   runUntilCrash(w);
   assert.equal(w.revive(), false);
 });
+
+test('黑夜护眼模式：跑酷与飞天开启后全程及重开均锁定繁星月夜，关闭后恢复晴空起点', () => {
+  for (const World of [Runner3DWorld, Flappy3DWorld]) {
+    const w = make(World);
+    assert.equal(w.nightLevel, 0);
+    w.setNightMode(true);
+    assert.ok(w.nightLevel > 0.99);
+    w.reset();
+    assert.ok(w.nightLevel > 0.99, '黑夜模式下重开仍保持柔和月夜不闪白光');
+    w.setNightMode(false);
+    assert.equal(w.nightLevel, 0);
+  }
+});
