@@ -897,6 +897,8 @@ class PunpunIslandArcade {
 
     window.addEventListener('keydown', (e) => {
       if (e.repeat || !this.actor.ready) return;
+      // 焦点在“返回主页”上时，回车归链接
+      if (e.code === 'Enter' && e.target.closest?.('a')) return;
 
       if (!document.getElementById('postcardModal').hidden) {
         if (e.code === 'Escape') document.getElementById('postcardModal').hidden = true;

@@ -61,7 +61,8 @@ p {
   margin: 0;
 }
 
-button {
+button,
+a.sub-btn {
   font: inherit;
   color: var(--ink);
   min-height: 42px;
@@ -75,13 +76,22 @@ button {
   white-space: nowrap;
 }
 
-button:hover:not(:disabled) {
+button:hover:not(:disabled),
+a.sub-btn:hover {
   background: #ffeebb;
 }
 
-button:active:not(:disabled) {
+button:active:not(:disabled),
+a.sub-btn:active {
   transform: translateY(2px);
   box-shadow: 0 1px 0 rgba(31, 51, 70, 0.34);
+}
+
+a.sub-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
 }
 
 button:disabled {
@@ -193,6 +203,14 @@ kbd {
 
 .poster-screen > * {
   pointer-events: auto;
+}
+
+.poster-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  text-shadow: none;
 }
 
 .eyebrow {
@@ -630,6 +648,7 @@ kbd {
   padding: 22px 24px;
   width: min(520px, calc(100vw - 24px));
   max-height: calc(100dvh - 28px);
+  overflow-y: auto;
   box-shadow: 0 18px 42px rgba(15, 27, 45, 0.35);
 }
 
@@ -1301,4 +1320,17 @@ kbd {
 :root[data-theme="dark"] .origin-photos img,
 :root[data-theme="dark"] .postcard-preview-img {
   border-color: #0b1522;
+}
+
+/* 手机横屏放不下整张海报，返回主页单独留在右下角 */
+@media (max-height: 520px) and (orientation: landscape) {
+  .poster-head {
+    position: fixed;
+    right: calc(env(safe-area-inset-right, 0px) + 12px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  }
+
+  .poster-head .eyebrow {
+    display: none;
+  }
 }

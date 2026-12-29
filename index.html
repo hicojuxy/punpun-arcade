@@ -11,9 +11,9 @@
   <meta property="og:description" content="真猫胖胖三维毛发模型 × 胖胖群岛海滨灯塔世界，支持四档电影级画质与手机/电脑即点即玩。" />
   <meta property="og:image" content="https://arcade.punpunmaau.com/assets/sticker.jpg" />
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=13" />
+  <link rel="stylesheet" href="./styles.css?v=14" />
   <link rel="modulepreload" href="./js/vendor/three.module.min.js" />
-  <link rel="modulepreload" href="./js/main.js?v=15" />
+  <link rel="modulepreload" href="./js/main.js?v=16" />
   <link rel="modulepreload" href="./js/postfx.js?v=11" />
   <link rel="modulepreload" href="./js/config.js?v=13" />
   <link rel="modulepreload" href="./js/rewards.js?v=14" />
@@ -55,7 +55,10 @@
 
   <!-- ============ 开屏海报主画面（左侧/底部极简海报排版，右侧完整留给真猫胖胖近景特写） ============ -->
   <section id="titleScreen" class="poster-screen">
-    <p class="eyebrow">胖胖群岛 · 三维真猫电影画质版</p>
+    <div class="poster-head">
+      <p class="eyebrow">胖胖群岛 · 三维真猫电影画质版</p>
+      <a class="sub-btn small" href="https://punpunmaau.com/">← 返回主页</a>
+    </div>
     <h1 class="js-poster-title">胖胖跑酷</h1>
     <p class="lead js-poster-desc">沿着灯塔海湾的木栈铁道慢跑出发，随着分数越来越快；跳过港口货箱、伏地钻过彩旗木门，顺着斜坡跑上叮叮车顶吃小鱼干。</p>
 
@@ -138,6 +141,7 @@
       <div class="btn-stack">
         <button id="resumeBtn" type="button" class="main-btn">继续出发</button>
         <button id="restartFromPauseBtn" type="button" class="sub-btn">重新开始</button>
+        <a class="sub-btn" href="https://punpunmaau.com/">← 返回主页</a>
       </div>
     </div>
   </div>
@@ -208,6 +212,7 @@
         <button id="playAgainBtn" type="button" class="main-btn">再来一趟 <kbd>空格</kbd></button>
         <button id="switchModeResultBtn" type="button" class="sub-btn">去玩「晴空飞跃」</button>
         <button id="savePostcardBtn" type="button" class="sub-btn">导出带三维画面的明信片 PNG</button>
+        <a class="sub-btn" href="https://punpunmaau.com/">← 返回主页</a>
       </div>
     </div>
   </div>
@@ -257,6 +262,6 @@
       }
     }, true);
   </script>
-  <script type="module" src="./js/main.js?v=15"></script>
+  <script type="module" src="./js/main.js?v=16"></script>
 </body>
 </html>
